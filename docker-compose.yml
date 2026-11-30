@@ -9,7 +9,7 @@ services:
       MSSQL_SA_PASSWORD: "${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in the environment}"
       MSSQL_PID: "Developer"
     ports:
-      - "1433:1433"
+      - "127.0.0.1:1433:1433"
     volumes:
       - sqlserver_data:/var/opt/mssql
     healthcheck:
@@ -27,7 +27,7 @@ services:
     environment:
       MONGO_INITDB_DATABASE: MatchDB
     ports:
-      - "27017:27017"
+      - "127.0.0.1:27017:27017"
     volumes:
       - mongodb_data:/data/db
     healthcheck:
@@ -47,7 +47,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the environment}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -83,7 +83,14 @@ services:
     volumes:
       - kafka_data:/var/lib/kafka/data
     healthcheck:
-      test: ["CMD", "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka:29092", "--list"]
+      test:
+        [
+          "CMD",
+          "/opt/kafka/bin/kafka-topics.sh",
+          "--bootstrap-server",
+          "kafka:29092",
+          "--list",
+        ]
       interval: 10s
       timeout: 10s
       retries: 5
@@ -96,7 +103,7 @@ services:
     restart: unless-stopped
     command: redis-server --appendonly yes
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis_data:/data
     healthcheck:
@@ -181,6 +188,8 @@ services:
     container_name: swiftride-api-gateway
     restart: unless-stopped
     environment:
+      ForwardedHeaders__TrustedProxies__0: "172.18.0.1"
+      Logging__LogLevel__Microsoft.AspNetCore.HttpOverrides.ForwardedHeadersMiddleware: "Debug"
       ASPNETCORE_ENVIRONMENT: Development
       DemoIdentity__Password: "${SWIFTRIDE_DEMO_PASSWORD:?Set SWIFTRIDE_DEMO_PASSWORD in the environment}"
       Jwt__Issuer: "${SWIFTRIDE_JWT_ISSUER:-SwiftRide.Gateway}"

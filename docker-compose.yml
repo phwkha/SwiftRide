@@ -203,7 +203,7 @@ services:
       Downstream__MatchingService: "http://matching-service:8080"
       ConnectionStrings__Redis: "redis:6379,abortConnect=false"
     ports:
-      - "5000:8080"
+      - "127.0.0.1:5000:8080"
     depends_on:
       - trip-service
       - matching-service
@@ -215,3 +215,10 @@ volumes:
   postgres_data:
   kafka_data:
   redis_data:
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.18.0.0/16
+          gateway: 172.18.0.1

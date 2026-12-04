@@ -17,14 +17,17 @@ public sealed partial class TripAppService : ITripAppService
     private readonly ITripWriter _tripWriter;
     private readonly ITripReader _tripReader;
     private readonly ITripQuoteClient _quoteClient;
+    private readonly ITripPaymentSourceClient _paymentSourceClient;
     private readonly TimeProvider _clock;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    public TripAppService(ITripWriter tripWriter, ITripReader tripReader, ITripQuoteClient quoteClient, TimeProvider clock)
+    public TripAppService(ITripWriter tripWriter, ITripReader tripReader, ITripQuoteClient quoteClient,
+        ITripPaymentSourceClient paymentSourceClient, TimeProvider clock)
     {
         _tripWriter = tripWriter;
         _tripReader = tripReader;
         _quoteClient = quoteClient;
+        _paymentSourceClient = paymentSourceClient;
         _clock = clock;
     }
 
@@ -113,7 +116,6 @@ public sealed partial class TripAppService : ITripAppService
     public async Task<ApiResponse<TripDto>> DropOffAsync(
         Guid tripId,
         Guid? driverId = null,
-        string paymentMethod = "Wallet",
         CancellationToken ct = default)
     {
         var trip = await _tripReader.GetCurrentByIdAsync(tripId, ct);
@@ -130,9 +132,6 @@ public sealed partial class TripAppService : ITripAppService
 
         if (trip.DriverId is null)
             return ApiResponse<TripDto>.Fail(400, "DRIVER_REQUIRED", "A driver is required to drop off a trip.");
-        if (string.IsNullOrWhiteSpace(paymentMethod))
-            return ApiResponse<TripDto>.Fail(400, "INVALID_PAYMENT_METHOD", "PaymentMethod is required.");
-
         var now = _clock.GetUtcNow();
         TripState nextState;
         try
@@ -146,6 +145,8 @@ public sealed partial class TripAppService : ITripAppService
 
         if (trip.FareConfirmedAt is null)
             return ApiResponse<TripDto>.Fail(409, "FARE_NOT_CONFIRMED", "A verified fare is required for settlement.");
+        if (trip.PaymentMethod is not { } paymentMethod)
+            return ApiResponse<TripDto>.Fail(409, "PAYMENT_SELECTION_REQUIRED", "The rider must confirm a payment method before settlement.");
 
         var previousStatus = trip.Status;
         trip.Status = nextState.Status;
@@ -160,8 +161,9 @@ public sealed partial class TripAppService : ITripAppService
                 trip.RiderId,
                 trip.DriverId.Value,
                 trip.ActualFare.Value,
-                paymentMethod.Trim(),
-                $"pay_trip_{trip.Id}"));
+                paymentMethod,
+                $"pay_trip_{trip.Id}",
+                trip.PaymentTokenId));
 
         return await SaveTransitionAsync(trip, history, [TripStatusOutbox.Create(trip, history), outbox], ct);
     }

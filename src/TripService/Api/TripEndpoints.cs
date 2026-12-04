@@ -41,7 +41,7 @@ public static class TripEndpoints
     private static async Task<IResult> ConfirmQuoteAsync(
         Guid id,
         HttpContext httpContext,
-        AttachQuoteRequest? request,
+        ConfirmQuoteRequest? request,
         ITripAppService service,
         CancellationToken ct)
     {
@@ -49,7 +49,7 @@ public static class TripEndpoints
         if (user.Error is not null)
             return user.Error;
 
-        return ToResult(await service.ConfirmQuoteAsync(id, user.Id, ct, request?.QuoteId));
+        return ToResult(await service.ConfirmQuoteAsync(id, user.Id, request, ct));
     }
 
     private static async Task<IResult> AttachQuoteAsync(
@@ -149,7 +149,6 @@ public static class TripEndpoints
     private static async Task<IResult> DropOffAsync(
         Guid id,
         HttpContext httpContext,
-        TripActionRequest? request,
         ITripAppService service,
         CancellationToken ct)
     {
@@ -157,7 +156,7 @@ public static class TripEndpoints
         if (user.Error is not null)
             return user.Error;
 
-        return ToResult(await service.DropOffAsync(id, user.Id, request?.PaymentMethod ?? "Wallet", ct));
+        return ToResult(await service.DropOffAsync(id, user.Id, ct));
     }
 
     private static async Task<IResult> CancelTripAsync(

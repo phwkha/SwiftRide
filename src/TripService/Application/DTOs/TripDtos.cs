@@ -43,9 +43,9 @@ public sealed record CreateTripRequest(
 
 public sealed record AttachQuoteRequest(Guid QuoteId);
 
-public sealed record TripActionRequest(
-    string? Reason = null,
-    string PaymentMethod = "Wallet");
+public sealed record ConfirmQuoteRequest(Guid? QuoteId, string? PaymentMethod, Guid? PaymentTokenId = null);
+
+public sealed record TripActionRequest(string? Reason = null);
 
 public sealed record TripDto(
     Guid Id,
@@ -64,6 +64,7 @@ public sealed record TripDto(
     decimal EstimatedFare,
     decimal? ActualFare,
     bool FareConfirmed,
+    string? PaymentMethod,
     string VehicleType,
     int DriverRejectionCount,
     string? ExcludedDriverIds,
@@ -94,6 +95,7 @@ public sealed record TripDto(
             trip.EstimatedFare,
             trip.ActualFare,
             trip.FareConfirmed,
+            trip.PaymentMethod,
             trip.VehicleType,
             trip.DriverRejectionCount,
             trip.ExcludedDriverIds,

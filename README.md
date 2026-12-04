@@ -2,11 +2,10 @@
 
 Hệ thống đặt xe công nghệ (Ride-Hailing Platform) kết nối Rider (khách hàng) và Driver (tài xế), được xây dựng trên nền tảng **.NET 10** theo kiến trúc **Microservices** và nguyên lý **Polyglot Persistence**.
 
-> **Tài liệu đặc tả & Hướng dẫn kỹ thuật:**
-> - Tài liệu kiến trúc gốc: [`docs/RideLite-KienTrucPhanMem.pdf`](docs/RideLite-KienTrucPhanMem.pdf)
-> - Phân rã chức năng & 15 Sơ đồ trình tự: [`docs/FUNCTIONAL_DECOMPOSITION_AND_SEQUENCE_DIAGRAMS.md`](docs/FUNCTIONAL_DECOMPOSITION_AND_SEQUENCE_DIAGRAMS.md)
-> - Thiết kế CSDL chi tiết (SQL Server, MongoDB, PostgreSQL): [`docs/DATABASE_DESIGN.md`](docs/DATABASE_DESIGN.md)
-> - Hợp đồng API 23 Endpoints & Tích hợp Realtime SignalR: [`docs/API_CONTRACT_AND_FE_INTEGRATION.md`](docs/API_CONTRACT_AND_FE_INTEGRATION.md)
+- API, payload và SignalR cho Rider và Driver. [Hướng dẫn tích hợp FE](docs/FE_INTEGRATION_GUIDE.md)
+- Luồng xử lý từ route đến database, Kafka và SignalR. [Luồng hoạt động API](docs/LUONG_HOAT_DONG_API.md) · [Giải thích mã nguồn](docs/GIAI_THICH_MA_NGUON_SRC.md)
+- Collection, tài khoản demo và kịch bản kiểm thử. [Hướng dẫn kiểm thử API](docs/API_TESTING_GUIDE.md)
+- Mô hình dữ liệu và sơ đồ trình tự. [Thiết kế CSDL](docs/database_design.md) · [Phân rã chức năng](docs/functional_decomposition_and_sequence_diagrams.md) · [Đề bài gốc](docs/RideLite-KienTrucPhanMem.pdf)
 
 ---
 
@@ -73,18 +72,20 @@ Trước khi cài đặt, hãy đảm bảo máy tính của bạn đã cài đ�
 
 ### Bước 1: Clone repository về máy
 
+Đặt `SWIFTRIDE_REPOSITORY_URL` bằng URL Git của dự án nếu bạn tải mới.
+
 ```bash
-git clone <URL_REPOSITORY_CUA_TEAM>
+git clone "$SWIFTRIDE_REPOSITORY_URL"
 cd SwiftRide
 ```
 
 ### Bước 2: Khởi động các cơ sở dữ liệu & Message Broker qua Docker
 
-Dự án đã chuẩn bị sẵn file `docker-compose.yml` cấu hình đầy đủ **SQL Server, MongoDB, PostgreSQL, Redis và Kafka**. Ba backend tạo các topic Kafka còn thiếu khi khởi động.
+Dự án cấu hình **SQL Server, MongoDB, PostgreSQL, Redis và Kafka** trong `docker-compose.yml`. Ba backend tạo các topic Kafka còn thiếu khi khởi động. Với lần chạy đầu, sao chép `.env.example` thành `.env` rồi kiểm tra các biến kết nối và mật khẩu demo trước khi khởi động.
 
 ```bash
 cp -n .env.example .env
-docker compose up -d --build --remove-orphans
+docker compose up -d --build --wait
 ```
 
 Kiểm tra trạng thái các container đang chạy:
@@ -98,7 +99,7 @@ Khi chạy backend bằng `dotnet run`, đặt `Kafka__BootstrapServers=localhos
 #### Chạy nhiều replica backend
 
 ```bash
-docker compose up -d --build \
+docker compose up -d --build --wait \
   --scale trip-service=2 \
   --scale matching-service=2 \
   --scale payment-service=2
@@ -108,6 +109,10 @@ docker compose ps
 Client vẫn truy cập Gateway tại `http://localhost:5000`. YARP lấy danh sách replica từ DNS nội bộ của Docker và cập nhật mỗi 5 giây. Các kết nối SignalR sử dụng cookie `SwiftRide.TripHub` để duy trì cùng một replica trong quá trình kết nối.
 
 Các replica của cùng backend dùng chung cơ sở dữ liệu, Redis và consumer group Kafka. Số replica có thể cùng đọc một topic trong một group phụ thuộc vào số partition của topic đó.
+
+#### Kiểm thử thanh toán
+
+Khách gửi `paymentMethod` trong `POST /api/trips/{id}/confirm-quote`. Khi chọn MoMo, VNPay hoặc Stripe, khách gửi thêm `paymentTokenId` từ danh sách nguồn tiền đã liên kết. Tài xế gửi `PUT /api/trips/{id}/drop-off` với body rỗng. TripService lấy lựa chọn từ TripDB để yêu cầu PaymentService quyết toán. Wallet ghi nợ ví SwiftRide, còn MoMo, VNPay và Stripe dùng bộ xử lý giả lập. [Các bước thử Wallet và MoMo](docs/API_TESTING_GUIDE.md#kiểm-thử-wallet-và-momo)
 
 #### Cấu hình từng topic Kafka
 
@@ -128,10 +133,11 @@ dotnet build SwiftRide.slnx
 
 | Dịch vụ hạ tầng         | Địa chỉ / Cổng           | Tài khoản / Mật khẩu            | Ghi chú                    |
 | :---------------------- | :----------------------- | :------------------------------ | :------------------------- |
-| **SQL Server**          | `localhost:1433`         | `sa` / `Password123!`           | Dành cho TripService       |
+| **SQL Server**          | `localhost:1433`         | `sa` / `MSSQL_SA_PASSWORD`      | Dành cho TripService       |
 | **MongoDB**             | `localhost:27017`        | Mặc định (no auth)              | DB: `MatchDB`              |
-| **PostgreSQL**          | `localhost:5432`         | `postgres` / `postgrespassword` | DB: `PayDB`                |
+| **PostgreSQL**          | `localhost:5432`         | `POSTGRES_USER` / `POSTGRES_PASSWORD` | DB: `PayDB`          |
 | **Kafka**               | `localhost:9092`        | PLAINTEXT (local)              | Kafka KRaft cho phát triển |
+| **Redis**               | `localhost:6379`        | Theo cấu hình Compose          | Cache, backplane SignalR và khóa nghiệp vụ |
 
 ### Microservices (.NET Apps)
 
@@ -183,9 +189,11 @@ Mỗi service được tổ chức theo kiến trúc Clean Architecture / Onion 
 SwiftRide/
 ├── docs/                                  # Tài liệu kiến trúc và tài liệu dự án
 │   ├── RideLite-KienTrucPhanMem.pdf       # Tài liệu kiến trúc phần mềm đặc tả
-│   ├── FUNCTIONAL_DECOMPOSITION_AND_SEQUENCE_DIAGRAMS.md # Phân rã chức năng & 15 Sequence Diagrams
-│   ├── DATABASE_DESIGN.md                 # Thiết kế chi tiết CSDL (TripDB, MatchDB, PayDB)
-│   └── API_CONTRACT_AND_FE_INTEGRATION.md # Hợp đồng 23 APIs & SignalR Realtime Hub
+│   ├── functional_decomposition_and_sequence_diagrams.md
+│   ├── database_design.md                 # TripDB, MatchDB, PayDB
+│   ├── FE_INTEGRATION_GUIDE.md             # REST và SignalR
+│   ├── LUONG_HOAT_DONG_API.md              # Luồng chạy của từng API
+│   └── GIAI_THICH_MA_NGUON_SRC.md          # Tra cứu file nguồn
 ├── src/
 │   ├── ApiGateway/                        # Reverse Proxy (YARP) & JWT Auth
 │   ├── TripService/                       # Quản lý chuyến đi (SQL Server)
@@ -204,7 +212,10 @@ SwiftRide/
 │       ├── Infrastructure/                # PaymentDbContext, Outbox
 │       └── Api/
 ├── tests/
-│   └── TripService.Tests/                 # Unit tests (xUnit, Moq)
+│   ├── TripService.Tests/
+│   ├── MatchingService.Tests/
+│   ├── PaymentService.Tests/
+│   └── Security.Tests/
 ├── docker-compose.yml                     # Cấu hình container hạ tầng
 ├── SwiftRide.slnx                         # Solution file (.NET 10)
 └── README.md

@@ -1,11 +1,13 @@
 # 💳 Kế Hoạch Phát Triển Cá Nhân — Thành Viên 4 (Dev BE 4): Payment Service & PostgreSQL (`PayDB`)
 
+> Kế hoạch phân công ban đầu. PaymentService hiện nhận phương thức và ID nguồn đã lưu khi Rider chốt giá, rồi quyết toán qua Kafka. Wallet dùng ví SwiftRide. MoMo, VNPay và Stripe chạy giả lập. REST `POST /api/payments/process` dùng JWT của Rider chủ chuyến để thử lại khi `PaymentPending`. [Luồng thanh toán](../LUONG_HOAT_DONG_API.md#thanh-toán-và-tài-khoản) · [Cách kiểm thử](../API_TESTING_GUIDE.md#kiểm-thử-wallet-và-momo)
+
 > **Người phụ trách:** Thành viên 4 (Dev BE 4)  
 > **Nhánh Git làm việc:** `feat/payment-service`  
 > **Phạm vi thư mục sở hữu độc quyền:**  
 > - `src/PaymentService/`  
 > - `tests/PaymentService.Tests/`  
-> **Cổng dịch vụ & CSDL:** Port `:5114` — PostgreSQL (`localhost:5432`, Database: `PayDB`, User: `postgres`, Pass: `postgrespassword`)  
+> **Cổng dịch vụ & CSDL:** Port `:5114` — PostgreSQL (`localhost:5432`, Database: `PayDB`, User: `POSTGRES_USER`, Pass: `POSTGRES_PASSWORD`)
 > **Sơ đồ trình tự phụ trách:** **SD 12 (Sổ cái kép Double-entry Ledger), SD 13 (Idempotency & Retry có giới hạn), SD 14 (Hoàn tiền bồi thường Saga), SD 15 (Token hóa PCI-DSS Factory Pattern)**.
 
 ## 1. Hiện Trạng Mã Nguồn Đã Có Sẵn & Những File Cần Tạo Thêm

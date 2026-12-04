@@ -15,6 +15,7 @@ public class TripAppServiceTests
 {
     private static readonly Guid RiderId = Guid.Parse("11111111-1111-1111-1111-111111111111");
     private static readonly Guid DriverId = Guid.Parse("22222222-2222-2222-2222-222222222222");
+    private static readonly ConfirmQuoteRequest WalletSelection = new(null, PaymentMethods.Wallet);
 
     [Fact]
     public async Task ConfirmQuoteAsync_UnrelatedUser_CannotWriteOrPublish()
@@ -23,7 +24,7 @@ public class TripAppServiceTests
         var writer = new Mock<ITripWriter>();
         var service = CreateService(writer.Object, ReaderFor(trip).Object);
 
-        var result = await service.ConfirmQuoteAsync(trip.Id, Guid.NewGuid());
+        var result = await service.ConfirmQuoteAsync(trip.Id, Guid.NewGuid(), WalletSelection);
 
         Assert.Equal(403, result.StatusCode);
         Assert.False(trip.FareConfirmed);
@@ -63,11 +64,12 @@ public class TripAppServiceTests
             .Callback<Trip, TripStatusHistory, OutboxMessage, CancellationToken>(
                 (_, _, outbox, _) => capturedOutbox = outbox);
 
-        var response = await service.ConfirmQuoteAsync(trip.Id, RiderId);
+        var response = await service.ConfirmQuoteAsync(trip.Id, RiderId, WalletSelection);
 
         Assert.Equal(200, response.StatusCode);
         Assert.Equal(quote.TotalFare, response.Data!.EstimatedFare);
-        Assert.Equal(200, (await service.ConfirmQuoteAsync(trip.Id, RiderId)).StatusCode);
+        Assert.Equal(PaymentMethods.Wallet, response.Data.PaymentMethod);
+        Assert.Equal(200, (await service.ConfirmQuoteAsync(trip.Id, RiderId, WalletSelection)).StatusCode);
         writer.Verify(x => x.UpdateWithOutboxAsync(
             trip,
             It.Is<TripStatusHistory>(h => h.ToStatus == TripStatus.Requested),
@@ -80,6 +82,52 @@ public class TripAppServiceTests
             JsonSerializer.Deserialize<TripRequestedEvent>(
                 capturedOutbox.Payload,
                 new JsonSerializerOptions(JsonSerializerDefaults.Web))!.TripId);
+    }
+
+    [Fact]
+    public async Task ConfirmQuoteAsync_SavesValidatedSourceAndRejectsChangingIt()
+    {
+        var trip = CreateTrip(TripStatus.Requested);
+        trip.QuoteId = Guid.NewGuid();
+        var sourceId = Guid.NewGuid();
+        var sourceClient = new Mock<ITripPaymentSourceClient>();
+        sourceClient.Setup(client => client.ExistsAsync(sourceId, PaymentMethods.Momo, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        var writer = new Mock<ITripWriter>();
+        var service = CreateService(writer.Object, ReaderFor(trip).Object, QuoteFor(trip), sourceClient.Object);
+        var selection = new ConfirmQuoteRequest(trip.QuoteId, "momo", sourceId);
+
+        var response = await service.ConfirmQuoteAsync(trip.Id, RiderId, selection);
+
+        Assert.Equal(200, response.StatusCode);
+        Assert.Equal(PaymentMethods.Momo, response.Data!.PaymentMethod);
+        Assert.Equal(sourceId, trip.PaymentTokenId);
+        Assert.Equal(200, (await service.ConfirmQuoteAsync(trip.Id, RiderId, selection)).StatusCode);
+        var changed = await service.ConfirmQuoteAsync(trip.Id, RiderId, WalletSelection);
+        Assert.Equal(409, changed.StatusCode);
+        Assert.Equal("PAYMENT_SELECTION_CHANGED", Assert.Single(changed.Errors!).Code);
+        sourceClient.Verify(client => client.ExistsAsync(sourceId, PaymentMethods.Momo, It.IsAny<CancellationToken>()), Times.Once);
+        Assert.Single(writer.Invocations);
+    }
+
+    [Theory]
+    [InlineData(null, false, 400, "INVALID_PAYMENT_METHOD")]
+    [InlineData("Momo", false, 400, "PAYMENT_TOKEN_REQUIRED")]
+    [InlineData("Momo", true, 422, "INVALID_PAYMENT_TOKEN")]
+    public async Task ConfirmQuoteAsync_InvalidPaymentSelectionDoesNotStartMatching(string? method, bool hasToken, int status, string code)
+    {
+        var trip = CreateTrip(TripStatus.Requested);
+        trip.QuoteId = Guid.NewGuid();
+        var writer = new Mock<ITripWriter>();
+        var service = CreateService(writer.Object, ReaderFor(trip).Object, QuoteFor(trip));
+        var selection = new ConfirmQuoteRequest(trip.QuoteId, method, hasToken ? Guid.NewGuid() : null);
+
+        var response = await service.ConfirmQuoteAsync(trip.Id, RiderId, selection);
+
+        Assert.Equal(status, response.StatusCode);
+        Assert.Equal(code, Assert.Single(response.Errors!).Code);
+        Assert.False(trip.FareConfirmed);
+        Assert.Empty(writer.Invocations);
     }
 
     [Fact]
@@ -156,28 +204,39 @@ public class TripAppServiceTests
         Assert.Equal(TripStatus.Requested, trip.Status);
     }
 
-    [Fact]
-    public async Task DropOffAsync_PickedUpTrip_WritesPaymentEvent()
+    [Theory]
+    [InlineData(PaymentMethods.Wallet)]
+    [InlineData(PaymentMethods.Momo)]
+    public async Task DropOffAsync_PickedUpTrip_WritesStoredPaymentSelection(string paymentMethod)
     {
         var trip = CreateTrip(TripStatus.PickedUp);
         trip.DriverId = DriverId;
         var writer = new Mock<ITripWriter>();
+        IReadOnlyCollection<OutboxMessage> messages = [];
+        writer.Setup(x => x.UpdateWithOutboxesAsync(trip, It.IsAny<TripStatusHistory>(),
+                It.IsAny<IReadOnlyCollection<OutboxMessage>>(), It.IsAny<CancellationToken>()))
+            .Callback<Trip, TripStatusHistory, IReadOnlyCollection<OutboxMessage>, CancellationToken>(
+                (_, _, outbox, _) => messages = outbox);
         var service = CreateService(writer.Object, ReaderFor(trip).Object);
 
         trip.FareConfirmedAt = DateTimeOffset.UtcNow.AddMinutes(-20);
-        var response = await service.DropOffAsync(trip.Id, DriverId, "Wallet");
+        trip.PaymentMethod = paymentMethod;
+        trip.PaymentTokenId = paymentMethod == PaymentMethods.Wallet ? null : Guid.NewGuid();
+        var response = await service.DropOffAsync(trip.Id, DriverId);
 
         Assert.Equal(TripStatus.DroppedOff, trip.Status);
         Assert.Equal(trip.EstimatedFare, response.Data!.ActualFare);
         Assert.Equal(200, response.StatusCode);
-        writer.Verify(x => x.UpdateWithOutboxesAsync(
-            trip,
-            It.Is<TripStatusHistory>(h => h.ToStatus == TripStatus.DroppedOff),
-            It.Is<IReadOnlyCollection<OutboxMessage>>(messages =>
-                messages.Any(m => m.EventType == nameof(TripDroppedOffEvent) &&
-                    JsonSerializer.Deserialize<TripDroppedOffEvent>(m.Payload, new JsonSerializerOptions(JsonSerializerDefaults.Web))!.ActualFare == trip.EstimatedFare) &&
-                messages.Any(m => m.EventType == nameof(TripStatusChangedEvent))),
-            It.IsAny<CancellationToken>()), Times.Once);
+        var paymentMessage = Assert.Single(messages, m => m.EventType == nameof(TripDroppedOffEvent));
+        var payment = JsonSerializer.Deserialize<TripDroppedOffEvent>(
+            paymentMessage.Payload, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        Assert.Equal(trip.EstimatedFare, payment.ActualFare);
+        Assert.Equal(paymentMethod, payment.PaymentMethod);
+        Assert.Equal(trip.PaymentTokenId, payment.PaymentTokenId);
+        Assert.Equal($"pay_trip_{trip.Id}", payment.IdempotencyKey);
+        Assert.Contains(messages, m => m.EventType == nameof(TripStatusChangedEvent));
+        Assert.Equal(409, (await service.DropOffAsync(trip.Id, DriverId)).StatusCode);
+        Assert.Single(writer.Invocations);
     }
 
     [Fact]
@@ -215,7 +274,7 @@ public class TripAppServiceTests
         var service = CreateService(writer.Object, ReaderFor(trip).Object);
         var wrongDriverId = Guid.NewGuid();
 
-        var response = await service.DropOffAsync(trip.Id, wrongDriverId, "Wallet");
+        var response = await service.DropOffAsync(trip.Id, wrongDriverId);
 
         Assert.Equal(403, response.StatusCode);
         Assert.Equal("FORBIDDEN_TRIP_ACCESS", response.Errors?.FirstOrDefault()?.Code);
@@ -241,7 +300,7 @@ public class TripAppServiceTests
         var writer = new Mock<ITripWriter>();
         var service = CreateService(writer.Object, ReaderFor(trip).Object, quote);
 
-        var response = await service.ConfirmQuoteAsync(trip.Id, RiderId);
+        var response = await service.ConfirmQuoteAsync(trip.Id, RiderId, WalletSelection);
 
         Assert.Equal(status, response.StatusCode);
         Assert.Equal(code, Assert.Single(response.Errors!).Code);
@@ -284,11 +343,13 @@ public class TripAppServiceTests
         Assert.Empty(writer.Invocations);
     }
 
-    private static TripAppService CreateService(ITripWriter writer, ITripReader reader, TripQuoteSnapshot? quote = null)
+    private static TripAppService CreateService(ITripWriter writer, ITripReader reader, TripQuoteSnapshot? quote = null,
+        ITripPaymentSourceClient? sourceClient = null)
     {
         var quoteClient = new Mock<ITripQuoteClient>();
         quoteClient.Setup(client => client.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(quote);
-        return new TripAppService(writer, reader, quoteClient.Object, TimeProvider.System);
+        return new TripAppService(writer, reader, quoteClient.Object,
+            sourceClient ?? Mock.Of<ITripPaymentSourceClient>(), TimeProvider.System);
     }
 
     private static TripQuoteSnapshot QuoteFor(Trip trip) => new(

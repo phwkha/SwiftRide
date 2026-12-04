@@ -4,12 +4,8 @@ namespace TripService.Application.Services;
 
 public interface ITripAppService
 {
-    Task<ApiResponse<TripDto>> CreateTripAsync(
-        Guid riderId,
-        CreateTripRequest request,
-        CancellationToken ct = default);
-
-    Task<ApiResponse<TripDto>> ConfirmQuoteAsync(Guid tripId, Guid callerUserId, CancellationToken ct = default, Guid? expectedQuoteId = null);
+    Task<ApiResponse<TripDto>> CreateTripAsync(Guid riderId, CreateTripRequest request, CancellationToken ct = default);
+    Task<ApiResponse<TripDto>> ConfirmQuoteAsync(Guid tripId, Guid callerUserId, ConfirmQuoteRequest? request, CancellationToken ct = default);
     Task<ApiResponse<TripDto>> AttachQuoteAsync(Guid tripId, Guid callerUserId, Guid quoteId, CancellationToken ct = default);
     Task<ApiResponse<TripDto>> GetActiveTripAsync(Guid userId, CancellationToken ct = default);
     Task<ApiResponse<TripDto>> GetTripByIdAsync(Guid tripId, Guid callerUserId, CancellationToken ct = default);
@@ -20,7 +16,6 @@ public interface ITripAppService
     Task<ApiResponse<TripDto>> DropOffAsync(
         Guid tripId,
         Guid? driverId = null,
-        string paymentMethod = "Wallet",
         CancellationToken ct = default);
     Task<ApiResponse<TripDto>> CancelTripAsync(Guid tripId, Guid? callerUserId = null, string? reason = null, CancellationToken ct = default);
 }

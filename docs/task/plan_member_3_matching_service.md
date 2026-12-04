@@ -1,5 +1,7 @@
 # 📍 Kế Hoạch Phát Triển Cá Nhân — Thành Viên 3 (Dev BE 3): Matching & Pricing Service (`MatchDB`)
 
+> Kế hoạch phân công ban đầu. Matching hiện lưu báo giá có hạn, tìm tài xế và giữ chỗ theo chuyến và lượt. TripService lưu offer và xử lý hết hạn. Driver gửi vị trí bằng JWT của chính mình và có thể cập nhật khi chưa có chuyến. [Báo giá, vị trí và ghép xe hiện hành](../LUONG_HOAT_DONG_API.md#báo-giá-và-tài-xế)
+
 > **Người phụ trách:** Thành viên 3 (Dev BE 3)  
 > **Nhánh Git làm việc:** `feat/matching-service`  
 > **Phạm vi thư mục sở hữu độc quyền:**  

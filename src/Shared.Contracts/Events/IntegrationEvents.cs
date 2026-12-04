@@ -84,7 +84,8 @@ public record TripDroppedOffEvent(
     Guid DriverId,
     decimal ActualFare,
     string PaymentMethod,
-    string IdempotencyKey);
+    string IdempotencyKey,
+    Guid? PaymentTokenId = null);
 
 // 10. PaymentService -> TripService (quyết toán sổ cái kép thành công ở SD 08 & SD 12)
 public record PaymentSettledEvent(

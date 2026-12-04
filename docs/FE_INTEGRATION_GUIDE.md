@@ -10,7 +10,7 @@ Tài liệu tập trung vào **gửi gì, nhận gì, gửi/nhận vào lúc nà
 
 ## 1. Quy ước chung
 
-- Base URL server bàn giao FE: `https://kha-dev.impala-tritone.ts.net`.
+- Base URL server bàn giao FE: `https://kha-dev.impala-tritone.ts.net`. Dùng cùng phiên bản API trên Gateway, TripService, MatchingService và PaymentService khi tích hợp hợp đồng trong tài liệu này.
 - Base URL khi tự chạy backend local: `http://localhost:5000`. Các route REST nghiệp vụ dưới đây đều đi qua Gateway.
 - Base URL **không bao gồm `/api`**: ví dụ login là `https://kha-dev.impala-tritone.ts.net/api/auth/login`. FE không gọi trực tiếp các port microservice.
 - Header **Auth** trong từng mục nghĩa là `Authorization: Bearer <accessToken>`. Login/refresh không cần header này.
@@ -338,6 +338,8 @@ Chỉ đọc tài xế khả dụng; không đặt giữ xe.
 
 **GET `/api/drivers/{id}/location`**
 
+API trả tọa độ đang lưu trong MongoDB. Tài khoản demo có vị trí mẫu khi seed. Bản đồ của tài xế có thể hiển thị vị trí thiết bị trước khi gửi GPS lên backend. Đối chiếu `latitude` và `longitude` từ API với tọa độ trên bản đồ để kiểm tra đồng bộ.
+
 Path id là GUID tài xế.
 
 **Header:** Auth của user.
@@ -373,6 +375,8 @@ Không có body.
 ### 07. Cập nhật GPS của chính tài xế
 
 **PUT `/api/drivers/{id}/location`**
+
+Ứng dụng tài xế lấy vị trí từ thiết bị và gửi tọa độ cho backend. Trên web, chạy frontend trong secure context và cấp quyền vị trí. Tài xế có thể gửi GPS khi đứng chờ cuốc bằng cách bỏ `activeTripId` hoặc gửi `null`.
 
 Backend kiểm tra role Driver và ID; Rider hoặc tài xế khác bị từ chối.
 
@@ -472,6 +476,7 @@ Các endpoint trong mục này trả `data` là cùng một **Trip object** đ�
 | distanceKm, estimatedDurationMinutes | number/integer | Khoảng cách, phút dự kiến |
 | estimatedFare, actualFare | number / number hoặc null | Giá dự kiến và giá quyết toán |
 | fareConfirmed | boolean | Rider đã xác nhận giá hay chưa |
+| paymentMethod | string hoặc null | Phương thức Rider chọn khi chốt giá |
 | vehicleType | string | Bike / Car4 / Car7 |
 | driverRejectionCount | integer | Số lần tài xế từ chối |
 | excludedDriverIds | string hoặc null | JSON array GUID được mã hóa thành chuỗi |
@@ -535,6 +540,7 @@ Tạo Trip ở Requested; chưa bắt đầu ghép tài xế.
     "estimatedFare": 0,
     "actualFare": null,
     "fareConfirmed": false,
+    "paymentMethod": null,
     "vehicleType": "Bike",
     "driverRejectionCount": 0,
     "excludedDriverIds": null,
@@ -584,10 +590,14 @@ Path id là tripId.
 
 **Path/query:** Không có query string; thay các `{...}` trong route bằng GUID thực tế.
 
-**Request body:** Gửi quoteId của báo giá đang hiển thị. Client cũ có thể bỏ body để xác nhận báo giá đã gắn.
+Gửi `quoteId` của báo giá đang hiển thị và phương thức khách đã chọn. `paymentMethod` là bắt buộc. Với `Wallet`, bỏ `paymentTokenId`. Với `Momo`, `VNPay` hoặc `Stripe`, gửi `id` của nguồn tiền tương ứng trong `GET /api/payment-tokens`.
 
 ```json
-{"quoteId":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"}
+{
+  "quoteId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+  "paymentMethod": "Momo",
+  "paymentTokenId": "e7b0a708-3bb8-4fc1-a589-cf7320b7a8a1"
+}
 ```
 
 **Response HTTP 200:**
@@ -612,6 +622,7 @@ Path id là tripId.
     "estimatedFare": 38324,
     "actualFare": null,
     "fareConfirmed": true,
+    "paymentMethod": "Momo",
     "vehicleType": "Bike",
     "driverRejectionCount": 0,
     "excludedDriverIds": null,
@@ -630,9 +641,9 @@ Path id là tripId.
 }
 ```
 
-**Lỗi cần xử lý:** Các lỗi xác minh giống bước gắn báo giá. QUOTE_CHANGED (409) yêu cầu tải lại chuyến và hiển thị báo giá hiện tại trước khi xác nhận.
+Ngoài lỗi xác minh báo giá, xử lý `400 INVALID_PAYMENT_METHOD` hoặc `PAYMENT_TOKEN_REQUIRED` khi thiếu lựa chọn, `422 INVALID_PAYMENT_TOKEN` khi nguồn tiền không hợp lệ và `503 PAYMENT_SERVICE_UNAVAILABLE` khi chưa xác minh được nguồn tiền. `409 QUOTE_CHANGED` hoặc `PAYMENT_SELECTION_CHANGED` yêu cầu tải lại chuyến trước khi xác nhận.
 
-**Sau khi nhận response:** Lần xác nhận đầu chuyển fareConfirmed thành true và khởi động matching. Gửi lại cùng quoteId trả về trạng thái hiện tại của chuyến. Giá đã chốt dùng đến khi quyết toán.
+Lần xác nhận đầu lưu giá và nguồn tiền trước khi bắt đầu tìm tài xế. Gửi lại cùng báo giá và lựa chọn thanh toán sẽ nhận trạng thái hiện tại của chuyến.
 
 ### 11. Lấy chuyến đang hoạt động
 
@@ -687,9 +698,11 @@ Không có body.
 }
 ```
 
-**Lỗi cần xử lý:** 404 TRIP_NOT_FOUND khi không có chuyến hoạt động; đây là trạng thái bình thường của màn hình đặt xe.
+HTTP `404` kèm `errors[].code` là `TRIP_NOT_FOUND` nghĩa là tài khoản chưa có chuyến đang hoạt động. Frontend đặt `activeTrip` thành `null` và tiếp tục vào màn hình chính của vai trò đang đăng nhập.
 
-**Sau khi nhận response:** data là một Trip, không phải danh sách. Dùng khôi phục màn hình sau đăng nhập/reload.
+Ứng dụng tài xế có thể tiếp tục lấy vị trí từ thiết bị và gửi `PUT /api/drivers/{id}/location` với `activeTripId: null` khi chưa có chuyến. Nếu phản hồi `404` thiếu mã `TRIP_NOT_FOUND`, kiểm tra response và cấu hình Gateway trước khi xử lý như trường hợp chưa có chuyến.
+
+Khi nhận HTTP `200`, dùng đối tượng `data` để khôi phục màn hình chuyến đi sau đăng nhập hoặc tải lại trang.
 
 Môi trường demo có sẵn chuyến seed `f47ac10b-58cc-4372-a567-0e02b2c3d479` ở Requested, `fareConfirmed:false`; do đó Rider có thể nhận HTTP 200 ngay lần đầu gọi active dù chưa thao tác đặt xe. Khôi phục theo dữ liệu response, không mặc định mọi tài khoản mới đều nhận 404. Dữ liệu như `distanceKm` có thể được làm tròn khi lưu; GET snapshot là dữ liệu hiện tại để đồng bộ UI.
 
@@ -986,7 +999,7 @@ Không có body.
 
 **Lỗi cần xử lý:** 403 FORBIDDEN_TRIP_ACCESS; 404 TRIP_NOT_FOUND; 409 TRIP_INVALID_TRANSITION / TRIP_CONCURRENCY_CONFLICT.
 
-**Sau khi nhận response:** status = 3, pickedUpAt có giá trị. Không mặc định có event đổi trạng thái cho bước này.
+REST trả `status: 3` và `pickedUpAt`. Sau khi lưu, backend phát `TripStatusChanged` với `newStatus: "PickedUp"` cho phòng chuyến.
 
 ### 17. Trả khách và yêu cầu thanh toán tự động
 
@@ -994,22 +1007,11 @@ Không có body.
 
 Chỉ gọi sau pick-up.
 
-**Header:** Auth của tài xế được gán + `Content-Type: application/json`.
+**Header:** Auth của tài xế được gán.
 
 **Path/query:** Không có query string; thay các `{...}` trong route bằng GUID thực tế.
 
-**Dữ liệu gửi:**
-
-| Trường | Kiểu / yêu cầu | Ý nghĩa |
-|---|---|---|
-| paymentMethod | string, mặc định Wallet | Wallet / Momo / VNPay / Stripe trong luồng thanh toán; FE gửi đúng phương thức đã chọn |
-
-**Request body:**
-```json
-{
-  "paymentMethod": "Wallet"
-}
-```
+Gửi request với body rỗng. Backend dùng phương thức và nguồn tiền đã lưu khi khách chốt giá.
 
 **Response HTTP 200:**
 ```json
@@ -1033,6 +1035,7 @@ Chỉ gọi sau pick-up.
     "estimatedFare": 38324,
     "actualFare": 38324,
     "fareConfirmed": true,
+    "paymentMethod": "Momo",
     "vehicleType": "Bike",
     "driverRejectionCount": 0,
     "excludedDriverIds": null,
@@ -1051,9 +1054,9 @@ Chỉ gọi sau pick-up.
 }
 ```
 
-**Lỗi cần xử lý:** 403 FORBIDDEN_TRIP_ACCESS; 404 TRIP_NOT_FOUND; 409 TRIP_INVALID_TRANSITION; 400 DRIVER_REQUIRED / INVALID_PAYMENT_METHOD khi thiếu dữ liệu cần thiết.
+Các mã lỗi gồm `403 FORBIDDEN_TRIP_ACCESS`, `404 TRIP_NOT_FOUND`, `409 TRIP_INVALID_TRANSITION`, `409 FARE_NOT_CONFIRMED`, `409 PAYMENT_SELECTION_REQUIRED` và `400 DRIVER_REQUIRED`.
 
-**Sau khi nhận response:** Response ban đầu là DroppedOff (4), không phải Completed. Server phát event thanh toán; sau đó FE nhận PaymentCompleted hoặc thấy PaymentPending qua REST. Không gọi process-payment đồng thời. Body không có paymentTokenId; thanh toán tự động dùng token phù hợp phía backend.
+Server trả `DroppedOff` (4) và yêu cầu quyết toán qua Kafka. Sau đó frontend nhận `PaymentCompleted` hoặc thấy `PaymentPending` khi đọc lại chuyến. Chỉ gọi `/api/payments/process` khi chuyến đã vào `PaymentPending`.
 
 ### 18. Hủy chuyến
 
@@ -1774,7 +1777,7 @@ sequenceDiagram
     R->>API: POST quote (tọa độ, loại xe)
     API-->>R: Quote (quoteId, totalFare, khoảng cách, phút)
     R->>API: PUT trips/{id}/quote (quoteId)
-    R->>API: POST confirm-quote (quoteId)
+    R->>API: POST confirm-quote (quoteId, paymentMethod, paymentTokenId nếu cần)
     API-->>R: Trip status:0, fareConfirmed:true
     API->>B: Sự kiện ghép tài xế
     B->>H: TripOfferDispatchedEvent
@@ -1789,7 +1792,7 @@ sequenceDiagram
     H-->>R: DriverLocationUpdated(payload)
     D->>API: PUT start-route rồi pick-up
     API-->>D: Trip status:2 rồi 3
-    D->>API: PUT drop-off {paymentMethod:Wallet}
+    D->>API: PUT drop-off
     API-->>D: Trip status:4
     API->>B: Sự kiện quyết toán
     B->>H: PaymentSettledEvent

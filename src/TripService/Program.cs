@@ -93,6 +93,12 @@ builder.Services.AddHttpClient<ITripQuoteClient, TripQuoteClient>(client =>
     client.BaseAddress = new Uri(address.TrimEnd('/') + "/");
     client.Timeout = TimeSpan.FromSeconds(5);
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddHttpClient<ITripPaymentSourceClient, TripPaymentSourceClient>(client =>
+{
+    var address = builder.Configuration["Downstream:PaymentService"] ?? "http://localhost:5114";
+    client.BaseAddress = new Uri(address.TrimEnd('/') + "/");
+    client.Timeout = TimeSpan.FromSeconds(5);
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddScoped<TripAppService>();
 builder.Services.AddScoped<ITripAppService>(sp => sp.GetRequiredService<TripAppService>());
 

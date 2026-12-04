@@ -51,7 +51,8 @@ public class TripDroppedOffConsumer : IConsumer<TripDroppedOffEvent>
 
         try
         {
-            var request = new ProcessPaymentRequest(msg.TripId, msg.RiderId, msg.DriverId, msg.ActualFare, msg.PaymentMethod);
+            var request = new ProcessPaymentRequest(
+                msg.TripId, msg.RiderId, msg.DriverId, msg.ActualFare, msg.PaymentMethod, msg.PaymentTokenId);
 
             for (var attempt = 0; ; attempt++)
             {

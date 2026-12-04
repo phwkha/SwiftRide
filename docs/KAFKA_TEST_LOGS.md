@@ -34,7 +34,7 @@ docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh \
   --bootstrap-server kafka:29092 --list
 ```
 
-Mở lệnh sau **trước khi** chạy chuyến Wallet trong Postman. Khi thanh toán thành công, consumer đọc sự kiện mới trong `swiftride.payment.settled.v1` và in cả key lẫn nội dung. Bấm `Ctrl+C` để thoát.
+Mở lệnh sau trước khi chạy chuyến Wallet hoặc MoMo giả lập. Khi thanh toán thành công, consumer đọc sự kiện mới trong `swiftride.payment.settled.v1` và in cả key lẫn nội dung. Đối chiếu `paymentMethod` với lựa chọn của Rider ở bước chốt giá. Bấm `Ctrl+C` để thoát.
 
 ```bash
 docker compose exec -T kafka /opt/kafka/bin/kafka-console-consumer.sh \

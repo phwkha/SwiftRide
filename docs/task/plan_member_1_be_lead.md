@@ -1,5 +1,7 @@
 # 👑 Kế Hoạch Phát Triển Cá Nhân — Thành Viên 1 (BE Lead): API Gateway, Shared Contracts & SignalR Realtime Hub
 
+> Kế hoạch phân công ban đầu. Gateway hiện xác thực JWT, định tuyến các nhóm API, chuyển tiếp SignalR và truy vấn overview. Trong luồng hiện hành, `TripDroppedOffEvent` mang cả `PaymentMethod` và `PaymentTokenId` từ TripDB, còn `PaymentCompleted` mang phương thức đã quyết toán. [Luồng API](../LUONG_HOAT_DONG_API.md) · [Hợp đồng SignalR](../FE_INTEGRATION_GUIDE.md)
+
 > **Người phụ trách:** Thành viên 1 (Backend Team Lead)  
 > **Nhánh Git làm việc:** `feat/gateway-and-signalr`  
 > **Phạm vi thư mục sở hữu độc quyền:**
@@ -170,11 +172,11 @@ public record TripCompletedEvent(Guid TripId, Guid RiderId, Guid DriverId, decim
 ### Mốc 1 (Ngày 1 – Ngày 2): Hoàn Thiện `ApiGateway` (:5000) Bàn Giao Cho Frontend
 
 1. **Xây dựng `InMemoryIdentityStore.cs` với đúng GUID cố định của dự án:**
-   - `Rider 1`: `11111111-1111-1111-1111-111111111111` (`rider@swiftride.vn` / `Password123!`, Role: `Rider`)
-   - `Driver 1`: `22222222-2222-2222-2222-222222222222` (`driver1@swiftride.vn` / `Password123!`, Role: `Driver`)
-   - `Driver 2`: `33333333-3333-3333-3333-333333333333` (`driver2@swiftride.vn` / `Password123!`, Role: `Driver`)
-   - `Driver 3`: `44444444-4444-4444-4444-444444444444` (`driver3@swiftride.vn` / `Password123!`, Role: `Driver`)
-   - `Admin`: `99999999-9999-9999-9999-999999999999` (`admin@swiftride.vn` / `Password123!`, Role: `Admin`)
+   - `Rider 1`: `11111111-1111-1111-1111-111111111111` (`rider@swiftride.vn` / `SWIFTRIDE_DEMO_PASSWORD`, Role: `Rider`)
+   - `Driver 1`: `22222222-2222-2222-2222-222222222222` (`driver1@swiftride.vn` / `SWIFTRIDE_DEMO_PASSWORD`, Role: `Driver`)
+   - `Driver 2`: `33333333-3333-3333-3333-333333333333` (`driver2@swiftride.vn` / `SWIFTRIDE_DEMO_PASSWORD`, Role: `Driver`)
+   - `Driver 3`: `44444444-4444-4444-4444-444444444444` (`driver3@swiftride.vn` / `SWIFTRIDE_DEMO_PASSWORD`, Role: `Driver`)
+   - `Admin`: `99999999-9999-9999-9999-999999999999` (`admin@swiftride.vn` / `SWIFTRIDE_DEMO_PASSWORD`, Role: `Admin`)
 2. **Xây dựng 3 API Auth tại Gateway (`AuthEndpoints.cs`):**
    - `POST /api/auth/login` (SD 01): Trả về `accessToken` (hạn 15 phút), `refreshToken` (hạn 7 ngày), `expiresIn: 900` và object `user`.
    - `POST /api/auth/refresh` (SD 02): Kiểm tra và cấp mới cặp token.
@@ -239,5 +241,5 @@ public record TripCompletedEvent(Guid TripId, Guid RiderId, Guid DriverId, decim
 ## 4. Hướng Dẫn Tự Kiểm Thử Độc Lập (Không Cần Đợi 3 Dev Kia)
 
 - Chạy `dotnet run --project src/ApiGateway`.
-- Dùng Postman / `.http` gọi `POST http://localhost:5000/api/auth/login` với `rider@swiftride.vn` / `Password123!`, lấy `accessToken` và gọi `GET http://localhost:5000/api/auth/me` để xác nhận trả về đúng `11111111-1111-1111-1111-111111111111`.
+- Dùng Postman / `.http` gọi `POST http://localhost:5000/api/auth/login` với `rider@swiftride.vn` / `SWIFTRIDE_DEMO_PASSWORD`, lấy `accessToken` và gọi `GET http://localhost:5000/api/auth/me` để xác nhận trả về đúng `11111111-1111-1111-1111-111111111111`.
 - Bàn giao ngay cổng `:5000` cho đội Frontend tích hợp màn hình Đăng nhập.

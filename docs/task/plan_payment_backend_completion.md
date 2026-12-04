@@ -1,5 +1,7 @@
 # 💳 Kế Hoạch Chi Tiết Hoàn Thiện Payment Service Backend (`PayDB`)
 
+> Kế hoạch triển khai ban đầu và đánh giá khoảng trống tại thời điểm lập kế hoạch. Bản hiện hành dùng token đã chọn lúc chốt giá cho thanh toán tự động, có luồng Wallet và MoMo giả lập chạy qua Docker local. Xem [Luồng thanh toán hiện hành](../LUONG_HOAT_DONG_API.md#thanh-toán-và-tài-khoản) và [kết quả kiểm thử](../SWIFTRIDE_COMPLETION_PLAN.md#kiểm-thử-thanh-toán-trên-docker-local).
+
 > **Phạm vi:** `src/PaymentService/`, `tests/PaymentService.Tests/`  
 > **Bổ sung cho:** [`plan_member_4_payment_service.md`](plan_member_4_payment_service.md). File đó mô tả "làm gì"; file này đi sâu vào **khoảng trống còn thiếu, quyết định kỹ thuật, thứ tự triển khai, tiêu chí hoàn thành và rủi ro** để Payment chạy đúng khi ghép với Trip Service & API Gateway.  
 > **Sơ đồ trình tự:** SD 12 (Sổ cái kép), SD 13 (Idempotency + Retry), SD 14 (Refund Saga), SD 15 (Tokenization), liên quan SD 08 (đóng chuyến).  

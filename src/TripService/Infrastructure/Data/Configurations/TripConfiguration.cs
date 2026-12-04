@@ -39,6 +39,7 @@ public class TripConfiguration : IEntityTypeConfiguration<Trip>
         builder.Property(t => t.EstimatedFare).HasPrecision(18, 2).IsRequired();
         builder.Property(t => t.ActualFare).HasPrecision(18, 2).IsRequired(false);
         builder.Property(t => t.FareConfirmed).HasDefaultValue(false).IsRequired();
+        builder.Property(t => t.PaymentMethod).HasMaxLength(20);
         builder.Property(t => t.VehicleType)
             .HasMaxLength(20)
             .HasDefaultValue("Bike")

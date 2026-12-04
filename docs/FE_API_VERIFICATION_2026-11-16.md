@@ -1,8 +1,8 @@
 # Kiểm tra API server để bàn giao frontend — 16/11/2026
 
-Base URL: `https://kha-dev.impala-tritone.ts.net`.
+Base URL trong đợt kiểm tra này là `https://kha-dev.impala-tritone.ts.net`.
 
-Đối chiếu với [FE_INTEGRATION_GUIDE.md](FE_INTEGRATION_GUIDE.md), route/DTO/consumer trong source hiện tại và gọi trực tiếp server bằng tài khoản demo. Kiểm tra WebSocket thực tế, không chỉ negotiate. Không triển khai hay sửa code backend trên server.
+Đợt kiểm tra dùng tài khoản demo trên server và kiểm tra WebSocket đến khi nhận được sự kiện. Các phản hồi dưới đây phản ánh các bản đã kiểm tra ở từng mốc. Với contract đang dùng trong workspace và kết quả Wallet/MoMo mới nhất trên Docker local, xem [Hướng dẫn tích hợp FE](FE_INTEGRATION_GUIDE.md) và [Kết quả kiểm thử local](SWIFTRIDE_COMPLETION_PLAN.md#kiểm-thử-thanh-toán-trên-docker-local). Cần xác minh lại contract mới sau khi triển khai server.
 
 ## Cập nhật ngày 20/11/2026
 

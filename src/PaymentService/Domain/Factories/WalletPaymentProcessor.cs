@@ -1,3 +1,5 @@
+using SwiftRide.Contracts.Common;
+
 namespace PaymentService.Domain.Factories;
 
 /// <summary>

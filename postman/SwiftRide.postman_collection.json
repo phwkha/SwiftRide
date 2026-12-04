@@ -573,6 +573,15 @@
                       "type": "string"
                     }
                   ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"paymentMethod\":\"Wallet\"}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
                 }
               },
               "response": []
@@ -1181,7 +1190,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\"quoteId\":\"{{check_wrong_route}}\"}",
+                  "raw": "{\"quoteId\":\"{{check_wrong_route}}\",\"paymentMethod\":\"Wallet\"}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -1453,7 +1462,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\"quoteId\":\"{{check_quote}}\"}",
+                  "raw": "{\"quoteId\":\"{{check_quote}}\",\"paymentMethod\":\"Wallet\"}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -1519,7 +1528,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\"quoteId\":\"{{check_quote}}\"}",
+                  "raw": "{\"quoteId\":\"{{check_quote}}\",\"paymentMethod\":\"Wallet\"}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -1942,12 +1951,7 @@
               ],
               "request": {
                 "method": "PUT",
-                "header": [
-                  {
-                    "key": "Content-Type",
-                    "value": "application/json"
-                  }
-                ],
+                "header": [],
                 "url": {
                   "raw": "{{base_url}}/api/trips/{{check_main_trip}}/drop-off",
                   "host": [
@@ -1969,15 +1973,6 @@
                       "type": "string"
                     }
                   ]
-                },
-                "body": {
-                  "mode": "raw",
-                  "raw": "{\"paymentMethod\":\"Wallet\"}",
-                  "options": {
-                    "raw": {
-                      "language": "json"
-                    }
-                  }
                 }
               },
               "response": []
@@ -2530,7 +2525,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\"quoteId\":\"{{check_quote}}\"}",
+                  "raw": "{\"quoteId\":\"{{check_quote}}\",\"paymentMethod\":\"Wallet\"}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -3353,7 +3348,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\"quoteId\":\"{{check_quote}}\"}",
+                  "raw": "{\"quoteId\":\"{{check_quote}}\",\"paymentMethod\":\"Wallet\"}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -4134,7 +4129,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\"quoteId\":\"{{quote_id}}\"}",
+                  "raw": "{\"quoteId\":\"{{quote_id}}\",\"paymentMethod\":\"Wallet\"}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -4342,12 +4337,7 @@
               "name": "PUT /api/trips/{id}/drop-off",
               "request": {
                 "method": "PUT",
-                "header": [
-                  {
-                    "key": "Content-Type",
-                    "value": "application/json"
-                  }
-                ],
+                "header": [],
                 "url": {
                   "raw": "{{base_url}}/api/trips/{{trip_id}}/drop-off",
                   "host": [
@@ -4369,15 +4359,6 @@
                       "type": "string"
                     }
                   ]
-                },
-                "body": {
-                  "mode": "raw",
-                  "raw": "{\n  \"paymentMethod\": \"Wallet\"\n}",
-                  "options": {
-                    "raw": {
-                      "language": "json"
-                    }
-                  }
                 },
                 "description": "Sau khi trả khách, chờ thanh toán tự động qua Kafka. Gọi GET chi tiết để xem Completed."
               },
@@ -5658,7 +5639,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\"quoteId\":\"{{quote_id}}\"}",
+                  "raw": "{\"quoteId\":\"{{quote_id}}\",\"paymentMethod\":\"Wallet\"}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -5704,7 +5685,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\"quoteId\":\"{{quote_id}}\"}",
+                  "raw": "{\"quoteId\":\"{{quote_id}}\",\"paymentMethod\":\"Wallet\"}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -5979,12 +5960,7 @@
               "name": "Drop off using Wallet",
               "request": {
                 "method": "PUT",
-                "header": [
-                  {
-                    "key": "Content-Type",
-                    "value": "application/json"
-                  }
-                ],
+                "header": [],
                 "url": {
                   "raw": "{{base_url}}/api/trips/{{trip_id}}/drop-off",
                   "host": [
@@ -6006,15 +5982,6 @@
                       "type": "string"
                     }
                   ]
-                },
-                "body": {
-                  "mode": "raw",
-                  "raw": "{\n  \"paymentMethod\": \"Wallet\"\n}",
-                  "options": {
-                    "raw": {
-                      "language": "json"
-                    }
-                  }
                 }
               },
               "response": [],
@@ -6376,7 +6343,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\"quoteId\":\"{{quote_id}}\"}",
+                  "raw": "{\"quoteId\":\"{{quote_id}}\",\"paymentMethod\":\"Wallet\"}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -7423,12 +7390,7 @@
               "name": "Alias POST /trips/{{missing_id}}/dropoff",
               "request": {
                 "method": "POST",
-                "header": [
-                  {
-                    "key": "Content-Type",
-                    "value": "application/json"
-                  }
-                ],
+                "header": [],
                 "url": {
                   "raw": "{{base_url}}/trips/{{missing_id}}/dropoff",
                   "host": [
@@ -7449,15 +7411,6 @@
                       "type": "string"
                     }
                   ]
-                },
-                "body": {
-                  "mode": "raw",
-                  "raw": "{\n  \"paymentMethod\": \"Wallet\"\n}",
-                  "options": {
-                    "raw": {
-                      "language": "json"
-                    }
-                  }
                 }
               },
               "response": [],

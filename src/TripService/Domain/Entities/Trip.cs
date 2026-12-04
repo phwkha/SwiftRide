@@ -27,6 +27,8 @@ public class Trip
     public decimal? ActualFare { get; set; }
     public bool FareConfirmed { get; set; } = false;
     public DateTimeOffset? FareConfirmedAt { get; set; }
+    public string? PaymentMethod { get; set; }
+    public Guid? PaymentTokenId { get; set; }
     public string VehicleType { get; set; } = "Bike";
     public int DriverRejectionCount { get; set; } = 0;
     public string? ExcludedDriverIds { get; set; }

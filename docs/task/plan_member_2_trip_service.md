@@ -1,11 +1,13 @@
 # 🚗 Kế Hoạch Phát Triển Cá Nhân — Thành Viên 2 (Dev BE 2): Trip Service & SQL Server (`TripDB`)
 
+> Kế hoạch phân công ban đầu. Luồng hiện hành dùng `POST /api/trips/{id}/confirm-quote` với lựa chọn thanh toán của Rider và xác minh nguồn qua PaymentService. Khi Driver gọi `drop-off` với body rỗng, Trip đọc lựa chọn từ TripDB rồi phát sự kiện quyết toán. [Hợp đồng chốt giá](../FE_INTEGRATION_GUIDE.md#10-chủ-chuyến-xác-nhận-giá) · [Luồng chuyến hiện hành](../LUONG_HOAT_DONG_API.md#vòng-đời-chuyến)
+
 > **Người phụ trách:** Thành viên 2 (Dev BE 2)  
 > **Nhánh Git làm việc:** `feat/trip-service`  
 > **Phạm vi thư mục sở hữu độc quyền:**  
 > - `src/TripService/` (trừ thư mục `Api/Hubs/` do BE Lead phụ trách)  
 > - `tests/TripService.Tests/`  
-> **Cổng dịch vụ & CSDL:** Port `:5105` — SQL Server (`localhost:1433`, Database: `TripDB`, User: `sa`, Pass: `Password123!`)  
+> **Cổng dịch vụ & CSDL:** Port `:5105` — SQL Server (`localhost:1433`, Database: `TripDB`, User: `sa`, Pass: `MSSQL_SA_PASSWORD`)
 > **Sơ đồ trình tự phụ trách:** **SD 03, SD 04, SD 05, SD 06, SD 07, SD 08** và phối hợp **SD 11, SD 13**.
 
 ## 1. Hiện Trạng Mã Nguồn Đã Có Sẵn & Những File Cần Tạo Thêm

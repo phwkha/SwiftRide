@@ -127,6 +127,32 @@ public class PaymentAppServiceTests
     }
 
     [Fact]
+    public async Task DropOffConsumer_ChargesSelectedMomoSourceOnce()
+    {
+        await using var db = await CreateSeededDbAsync();
+        var service = CreateService(db);
+        var defaultSource = await db.PaymentTokens.SingleAsync(token => token.Id == Rider1MomoTokenId);
+        defaultSource.Token = "tok_fail_default";
+        var selectedSource = await service.CreateTokenAsync(Rider1Id,
+            new CreatePaymentTokenRequest("Momo", "tok_momo_selected", false));
+        var tripId = Guid.NewGuid();
+        var message = new TripDroppedOffEvent(tripId, Rider1Id, Driver1Id, 80000m,
+            "Momo", $"pay_trip_{tripId}", selectedSource.Id);
+        var context = new Moq.Mock<ConsumeContext<TripDroppedOffEvent>>();
+        context.SetupGet(c => c.Message).Returns(message);
+        var consumer = new TripDroppedOffConsumer(service, NullLogger<TripDroppedOffConsumer>.Instance);
+
+        await consumer.Consume(context.Object);
+        await consumer.Consume(context.Object);
+
+        var charge = Assert.Single(db.Transactions.Where(transaction => transaction.TripId == tripId));
+        Assert.Equal(TransactionStatus.Success, charge.Status);
+        Assert.Equal("Momo", charge.PaymentMethod);
+        Assert.Equal(500000m, await BalanceAsync(db, Rider1Id, AccountType.WalletLiability));
+        Assert.Equal(164000m, await BalanceAsync(db, Driver1Id, AccountType.WalletLiability));
+    }
+
+    [Fact]
     public async Task Refund_WritesReverseEntriesAndRestoresBalances()
     {
         await using var db = await CreateSeededDbAsync();

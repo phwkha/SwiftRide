@@ -1,10 +1,7 @@
 # 🗄️ SwiftRide - Thiết Kế Cơ Sở Dữ Liệu Chi Tiết (Database Architecture & Design)
 
 > **Căn cứ tài liệu kiến trúc gốc:** `RideLite-KienTrucPhanMem.pdf` (Mục 2.4: 3 Microservices, Mục 3.3: Ba cơ sở dữ liệu khác nhau - Polyglot Persistence, Mục 4: Flowchart vòng đời chuyến đi, Mục 5: Chi tiết 3 microservices, Mục 9.2: Nhất quán & Độ tin cậy).  
-> **Bộ tài liệu thiết kế đồng bộ:**  
-> - `FUNCTIONAL_DECOMPOSITION_AND_SEQUENCE_DIAGRAMS.md` (Sơ đồ phân rã chức năng & 15 Sơ đồ trình tự)  
-> - `DATABASE_DESIGN.md` (Thiết kế chi tiết 3 CSDL: SQL Server `TripDB`, MongoDB `MatchDB`, PostgreSQL `PayDB`)  
-> - `API_CONTRACT_AND_FE_INTEGRATION.md` (Hợp đồng giao tiếp REST API, YARP Route Alias & SignalR Realtime)
+> Đối chiếu schema với [sơ đồ trình tự](functional_decomposition_and_sequence_diagrams.md) và [luồng hoạt động API](LUONG_HOAT_DONG_API.md).
 
 ## 📑 Cấu Trúc Tài Liệu
 1. **Kiến Trúc Tổng Thể CSDL (Polyglot Persistence & Database-per-Service)**
@@ -18,6 +15,7 @@
    - Collection `PricingConfigs`
    - Collection `SurgeZones`
    - Collection `TripQuotes`
+   - Collection `CancelledTrips`
 4. **Chi Tiết CSDL Payment Service (PostgreSQL - `PayDB`)**
    - Bảng `accounts`
    - Bảng `transactions`
@@ -59,7 +57,7 @@ flowchart TD
         Accounts["accounts (Tài khoản: RiderWallet, DriverWallet, PlatformRevenue, EscrowHolding)"]
         Transactions["transactions (Giao dịch tài chính + Unique Index chống thu trùng)"]
         LedgerEntries["ledger_entries (Sổ cái kép bất biến Debit/Credit)"]
-        PaymentTokens["payment_tokens (Token bảo mật chuẩn PCI-DSS)"]
+        PaymentTokens["payment_tokens (Nguồn tiền liên kết giả lập)"]
         IdempotencyRecords["idempotency_records (Khóa chống trừ tiền trùng)"]
         PayOutbox["outbox_messages (Transactional Outbox)"]
         
@@ -106,8 +104,16 @@ erDiagram
         decimal EstimatedFare
         decimal ActualFare "Nullable"
         bit FareConfirmed "Default 0"
+        datetimeoffset FareConfirmedAt "Nullable"
+        nvarchar PaymentMethod "Nullable đến khi Rider chốt giá"
+        uniqueidentifier PaymentTokenId "Nullable, ID nguồn tại PayDB"
         int DriverRejectionCount "Default 0"
         nvarchar ExcludedDriverIds "JSON array, Nullable"
+        int MatchingAttempt "Số lượt ghép"
+        datetimeoffset MatchingDeadline "Nullable"
+        uniqueidentifier OfferId "Nullable"
+        uniqueidentifier OfferedDriverId "Nullable"
+        datetimeoffset OfferExpiresAt "Nullable"
         datetimeoffset CreatedAt
         datetimeoffset UpdatedAt "Nullable"
         datetimeoffset AcceptedAt "Nullable"
@@ -159,8 +165,16 @@ erDiagram
 | `EstimatedFare` | `DECIMAL(18, 2)` | NOT NULL | Giá cước ước tính ban đầu |
 | `ActualFare` | `DECIMAL(18, 2)` | NULL | Giá cước quyết toán thực tế khi trả khách (SD 06) |
 | `FareConfirmed` | `BIT` | NOT NULL, DEFAULT 0 | Đánh dấu khách đã đồng ý giá cước để bắt đầu tìm xe (SD 04: F2.2) |
+| `FareConfirmedAt` | `DATETIMEOFFSET` | NULL | Thời điểm chốt cước và lựa chọn thanh toán |
+| `PaymentMethod` | `NVARCHAR(20)` | NULL | `Wallet`, `Momo`, `VNPay` hoặc `Stripe` do Rider chọn khi chốt giá |
+| `PaymentTokenId` | `UNIQUEIDENTIFIER` | NULL | ID nguồn tiền đã xác minh ở PayDB. Với Wallet, giá trị là `NULL` |
 | `DriverRejectionCount` | `INT` | NOT NULL, DEFAULT 0 | Số lần tài xế từ chối hoặc hết hạn lời mời (tối đa $k$ lần, SD 11: F3.3) |
 | `ExcludedDriverIds` | `NVARCHAR(MAX)` | NULL | Mảng JSON lưu các `DriverId` đã từ chối cuốc này để không mời lặp (SD 11) |
+| `MatchingAttempt` | `INT` | NOT NULL | Số lượt ghép hiện hành, từ 0 khi chưa chốt |
+| `MatchingDeadline` | `DATETIMEOFFSET` | NULL | Hạn tìm tài xế của lượt hiện hành |
+| `OfferId` | `UNIQUEIDENTIFIER` | NULL | ID lời mời đang có hiệu lực |
+| `OfferedDriverId` | `UNIQUEIDENTIFIER` | NULL | Tài xế được mời |
+| `OfferExpiresAt` | `DATETIMEOFFSET` | NULL | Hạn trả lời lời mời |
 | `CreatedAt` | `DATETIMEOFFSET` | NOT NULL | Thời điểm khởi tạo cuốc xe (SD 03: F2.1) |
 | `UpdatedAt` | `DATETIMEOFFSET` | NULL | Thời điểm cập nhật dữ liệu gần nhất |
 | `AcceptedAt` | `DATETIMEOFFSET` | NULL | Thời điểm tài xế bấm nhận cuốc (SD 05: F2.3) |
@@ -169,6 +183,8 @@ erDiagram
 | `CompletedAt` | `DATETIMEOFFSET` | NULL | Thời điểm hoàn tất thanh toán và đóng chuyến (SD 08: F2.6) |
 | `CancellationReason` | `NVARCHAR(255)` | NULL | Lý do hủy chuyến hoặc lý do thất bại (SD 04, SD 07, SD 11) |
 | `RowVersion` | `ROWVERSION` | NOT NULL | Token kiểm soát đồng thời chống tranh chấp cuốc (SD 05) |
+
+`PaymentTokenId` là tham chiếu nghiệp vụ sang nguồn tiền của PaymentService. Trip ghi lựa chọn trong giao dịch chốt giá, rồi đưa cả hai trường vào `TripDroppedOffEvent`. TripDB chỉ lưu ID nguồn. Schema mới được chuẩn bị khi TripService khởi động. [Entity Trip](../src/TripService/Domain/Entities/Trip.cs) · [Schema](../src/TripService/Infrastructure/Data/TripDbSeeder.cs)
 
 #### Bảng ánh xạ 10 Trạng thái Chuyến đi (`TripStatus`)
 Bám sát **Mục 4 (Flowchart vòng đời chuyến đi)** và **Mục 7 (State Pattern - Listing 6)** trong tài liệu kiến trúc PDF:
@@ -210,7 +226,7 @@ Phục vụ Audit Trail lưu vết lịch sử mọi lần chuyển đổi trạ
 ## 3. Chi Tiết CSDL Matching & Pricing Service (MongoDB - `MatchDB`)
 
 ### 3.1. Mục đích & Lý do chọn
-- **Lưu trữ vị trí động tốc độ cao:** Tọa độ GPS kèm hướng di chuyển (`bearing`) và tốc độ (`speed`) của tài xế được gửi về mỗi 10 giây (SD 10: F3.2).
+- **Lưu trữ vị trí tài xế.** Matching ghi tọa độ GeoJSON `[kinh độ, vĩ độ]`, hướng và tốc độ theo request của thiết bị. Tần suất gửi do ứng dụng tài xế quyết định.
 - **Chỉ mục không gian địa lý `2dsphere`:** Bắt buộc phải có để thực hiện toán tử `$nearSphere` tìm tài xế gần nhất kết hợp `$nin` loại trừ tài xế đã từ chối (SD 11: F3.3).
 - **Tính toán biểu phí linh hoạt (Strategy Pattern):** Lưu trữ cấu hình tham số công thức giá $p = ((c_d \cdot d + c_t \cdot t) \cdot s + c_m) \cdot \eta \cdot (1 + T)$ (SD 09: F3.1).
 - **Chuẩn hóa Naming:** Toàn bộ Document fields sử dụng định dạng `snake_case` khớp với các thuộc tính `[BsonElement]` trong mã nguồn C#.
@@ -233,6 +249,8 @@ Lưu trữ hồ sơ tài xế và vị trí không gian địa lý thời gian t
   },
   "is_active": true,
   "is_available": true,
+  "reserved_trip_id": null,
+  "reserved_attempt": 0,
   "rating": 4.95,
   "location": {
     "type": "Point",
@@ -247,6 +265,7 @@ Lưu trữ hồ sơ tài xế và vị trí không gian địa lý thời gian t
 1. `{ "driver_id": 1 }` (Unique Index - tra cứu nhanh theo mã tài xế).
 2. `{ "location": "2dsphere" }` (**Chỉ mục không gian địa lý bắt buộc** cho truy vấn `$nearSphere` tại SD 11: F3.3).
 3. `{ "is_active": 1, "is_available": 1, "vehicle.type": 1 }` (Compound Index lọc nhanh tài xế sẵn sàng nhận cuốc).
+4. `reserved_trip_id` dùng để tìm giữ chỗ. Partial unique index `ux_driver_reserved_trip` đảm bảo một tài xế giữ chỗ cho cùng chuyến khi `reserved_trip_id` có kiểu chuỗi.
 
 #### Collection `PricingConfigs` (Biểu phí cấu hình cơ sở)
 Cung cấp các tham số đầu vào cho Strategy Pattern tại SD 09: F3.1:
@@ -297,6 +316,10 @@ Lưu báo giá cước tính toán được tại SD 09: F3.1 để khách xác 
   "_id": "6a9e1e3e-4fa0-459f-bb24-9b2f6efc8721",
   "rider_id": "11111111-1111-1111-1111-111111111111",
   "vehicle_type": "Bike",
+  "pickup_latitude": 10.7755,
+  "pickup_longitude": 106.699,
+  "dropoff_latitude": 10.785,
+  "dropoff_longitude": 106.71,
   "distance_km": 4.8,
   "estimated_duration_minutes": 14,
   "pricing_breakdown": {
@@ -313,6 +336,10 @@ Lưu báo giá cước tính toán được tại SD 09: F3.1 để khách xác 
 }
 ```
 **Chỉ mục:** TTL Index trên trường `expires_at` (`{ "expires_at": 1 }, { expireAfterSeconds: 0 }`) giúp MongoDB tự động xóa bản ghi báo giá sau khi quá hạn 10 phút.
+
+#### Collection `CancelledTrips`
+
+`MongoDbContext.MatchingClosures` trỏ đến collection này. `_id` là ID chuyến dạng chuỗi, `closed_through_attempt` là mốc lượt ghép đã đóng và `expires_at` là hạn lưu. TTL index dọn các mốc hết hạn. Matching dùng mốc đóng để bỏ qua sự kiện cũ và giải phóng reservation đúng lượt. [Cấu hình MongoDB](../src/MatchingService/Infrastructure/Data/MongoDbContext.cs)
 
 ## 4. Chi Tiết CSDL Payment Service (PostgreSQL - `PayDB`)
 
@@ -411,7 +438,7 @@ erDiagram
 | `trip_id` | `UUID` | NULL, Unique Filtered Index | Mã cuốc xe liên quan. Có Unique Index: `CREATE UNIQUE INDEX ux_transactions_trip_success ON transactions(trip_id) WHERE status = 'Success' AND transaction_type = 'RidePayment'` |
 | `transaction_type` | `VARCHAR(50)` | NOT NULL | Loại giao dịch: `RidePayment`, `PlatformFee`, `DriverPayout`, `Refund` |
 | `payment_method` | `VARCHAR(50)` | NOT NULL, DEFAULT 'Wallet' | Nguồn thanh toán: `Wallet`, `Momo`, `VNPay`, `Stripe` |
-| `total_amount` | `NUMERIC(18, 2)` | NOT NULL, CHECK > 0 | Tổng số tiền phát sinh trong giao dịch |
+| `total_amount` | `NUMERIC(18, 2)` | NOT NULL | Tổng số tiền. `PaymentAppService` xác minh số tiền dương trước khi thu |
 | `status` | `VARCHAR(50)` | NOT NULL | Trạng thái giao dịch: `Success` (SD 12), `PaymentPending` (SD 13), `Failed`, `Refunded` (SD 14) |
 | `description` | `VARCHAR(255)` | NOT NULL | Nội dung diễn giải giao dịch |
 | `error_detail` | `TEXT` | NULL | Ghi nhận nguyên nhân lỗi nếu thanh toán bị gián đoạn (SD 13: F4.2) |
@@ -423,7 +450,7 @@ Bảng ghi nhận từng dòng Nợ/Có. Tuyệt đối **không được UPDATE
 *Quy tắc hạch toán thanh toán cuốc xe $65,000$ VNĐ tại SD 12 (F4.1):*
 1. **Bút toán Nợ (`Debit` - $100\%$ cước = $65,000$ VNĐ):**
    - Nếu khách trả bằng **Ví nội bộ (`Wallet`)**: Ghi `Debit` vào `RiderWallet` (`WalletLiability` của khách).
-   - Nếu khách trả qua **Cổng ngoài (`Momo`/`VNPay`/`Stripe`)**: Ghi `Debit` vào `EscrowHolding` (tiền cổng thanh toán thu hộ chuyển về sàn, không trừ vào số dư ví nội bộ của khách).
+   - Nếu khách chọn **`Momo`, `VNPay` hoặc `Stripe`**, bộ xử lý giả lập thu tiền bằng nguồn đã lưu và ghi `Debit` vào `EscrowHolding` trong PayDB.
 2. **Bút toán Có 1 (`Credit` - $80\%$ cước = $52,000$ VNĐ):** Ghi `Credit` vào `DriverWallet` (Tăng số dư ví tài xế).
 3. **Bút toán Có 2 (`Credit` - $20\%$ cước = $13,000$ VNĐ):** Ghi `Credit` vào `PlatformRevenue` (Tăng doanh thu phí sàn).
 $$\Rightarrow \sum \text{Debit } (65,000) = \sum \text{Credit } (52,000 + 13,000)$$
@@ -478,14 +505,14 @@ Bảng đối chiếu 1:1 chứng minh mọi bảng và collection trong thiết
 | **SQL Server** | `Trips` | Quản lý vòng đời 10 trạng thái chuyến đi, kiểm soát đồng thời `RowVersion`, lưu `ExcludedDriverIds` | **SD 03, SD 04, SD 05, SD 06, SD 07, SD 08, SD 11** |
 | (`TripDB`) | `TripStatusHistories` | Ghi log Audit mọi lần chuyển đổi trạng thái (bao gồm cả `Paid` -> `Completed`) | **SD 03, SD 04, SD 05, SD 06, SD 07, SD 08, SD 11** |
 | | `OutboxMessages` | Ghi và phát sự kiện `TripRequestedEvent`, `TripAcceptedEvent`, `TripDroppedOffEvent`, `TripCancelledEvent`, `TripCompletedEvent` | **SD 04, SD 05, SD 06, SD 07, SD 08** |
-| **MongoDB** | `Drivers` | Định vị GPS chu kỳ 10s (`bearing`, `speed`) & Truy vấn `$nearSphere` kết hợp `$nin` tìm tài xế | **SD 10 (F3.2), SD 11 (F3.3)** |
+| **MongoDB** | `Drivers` | Tọa độ, hướng, tốc độ, giữ chỗ và truy vấn `$nearSphere` tìm tài xế | **SD 10 (F3.2), SD 11 (F3.3)** |
 | (`MatchDB`) | `PricingConfigs` | Biểu phí tham số $c_d, c_t, c_m, T, \eta$ cho Strategy Pattern | **SD 09 (F3.1)** |
 | | `SurgeZones` | Vùng đa giác nhân hệ số giá động $s$ theo khu vực | **SD 09 (F3.1)** |
 | | `TripQuotes` | Lưu báo giá tạm thời kèm TTL index tự hủy sau 10 phút | **SD 03, SD 09 (F3.1)** |
 | **PostgreSQL** | `accounts` | Quản lý số dư `RiderWallet`, `DriverWallet`, `PlatformRevenue` và tài khoản thu hộ `EscrowHolding` | **SD 12 (F4.1), SD 14 (F4.3)** |
 | (`PayDB`) | `transactions` | Ghi nhận giao dịch tài chính (`Success`, `PaymentPending`, `Refunded`) + Unique Index chống thu trùng | **SD 12, SD 13, SD 14** |
 | | `ledger_entries` | Ghi 3 bút toán Sổ cái kép bất biến ($\sum \text{Debit} = \sum \text{Credit}$) | **SD 12 (F4.1), SD 14 (F4.3)** |
-| | `payment_tokens` | Token hóa thẻ/ví (`Momo`, `VNPay`, `Stripe`) chuẩn PCI-DSS (không lưu CVV/số thẻ) | **SD 12, SD 15 (F4.4)** |
+| | `payment_tokens` | ID, chủ sở hữu và token của nguồn thanh toán giả lập `Momo`, `VNPay`, `Stripe` | **SD 04, SD 12, SD 15** |
 | | `idempotency_records` | Khóa chống trừ tiền 2 lần theo `pay_trip_{tripId}` / header `X-Idempotency-Key` | **SD 12 (F4.1), SD 13 (F4.2)** |
 | | `outbox_messages` | Transactional Outbox bắn `PaymentSettledEvent`, `PaymentFailedEvent`, `PaymentRefundedEvent` | **SD 12, SD 13, SD 14** |
 
@@ -495,7 +522,8 @@ Hạ tầng CSDL được đóng gói đồng bộ trong file `docker-compose.ym
 
 | Dịch Vụ | Cổng Port | Database Name | Thông Tin Xác Thực (Local) | Chuỗi Kết Nối Chuẩn (.NET) |
 |:---|:---:|:---:|:---|:---|
-| **SQL Server** | `1433:1433` | `TripDB` | `User: sa`<br/>`Password: Password123!` | `Server=localhost,1433;Database=TripDB;User Id=sa;Password=Password123!;TrustServerCertificate=True;` |
-| **MongoDB** | `27017:27017` | `MatchDB` | *No Authentication (Local Dev)* | `mongodb://localhost:27017/MatchDB` |
-| **PostgreSQL** | `5432:5432` | `PayDB` | `User: postgres`<br/>`Password: postgrespassword` | `Host=localhost;Port=5432;Database=PayDB;Username=postgres;Password=postgrespassword;` |
+| **SQL Server** | `127.0.0.1:1433` | `TripDB` | `sa` / `MSSQL_SA_PASSWORD` | `Server=localhost,1433;Database=TripDB;User Id=sa;Password=<mật khẩu>;TrustServerCertificate=True;` |
+| **MongoDB** | `127.0.0.1:27017` | `MatchDB` | Compose local | `mongodb://localhost:27017/MatchDB` |
+| **PostgreSQL** | `127.0.0.1:5432` | `PayDB` | `POSTGRES_USER` / `POSTGRES_PASSWORD` | `Host=localhost;Port=5432;Database=PayDB;Username=<user>;Password=<mật khẩu>;` |
 | **Kafka** | `9092` | `swiftride.*.v1` (topic) | PLAINTEXT local | `Kafka__BootstrapServers=localhost:9092` |
+| **Redis** | `127.0.0.1:6379` | Cache, khóa và backplane | Compose local | `ConnectionStrings__Redis=localhost:6379,abortConnect=false` |

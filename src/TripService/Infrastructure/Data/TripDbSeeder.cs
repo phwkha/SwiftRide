@@ -12,7 +12,7 @@ public static class TripDbSeeder
     {
         // Tạo database và các bảng nếu chưa tồn tại
         await dbContext.Database.EnsureCreatedAsync(ct);
-        await EnsureQuoteAndOfferColumnsAsync(dbContext, ct);
+        await EnsureTripColumnsAsync(dbContext, ct);
 
         // Kiểm tra chuyến đi mẫu đã tồn tại chưa
         var tripId = Guid.Parse(
@@ -64,7 +64,7 @@ public static class TripDbSeeder
     }
 
     // EnsureCreated only creates a fresh database. Upgrade existing TripDB volumes in place.
-    private static async Task EnsureQuoteAndOfferColumnsAsync(TripDbContext dbContext, CancellationToken ct)
+    private static async Task EnsureTripColumnsAsync(TripDbContext dbContext, CancellationToken ct)
     {
         await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
         await dbContext.Database.ExecuteSqlRawAsync("""
@@ -96,6 +96,12 @@ public static class TripDbSeeder
 
                 UPDATE dbo.Trips SET FareConfirmed = 0 WHERE Status = N'Requested' AND FareConfirmed = 1;
             END
+
+            IF COL_LENGTH(N'dbo.Trips', N'PaymentMethod') IS NULL
+                ALTER TABLE dbo.Trips ADD PaymentMethod nvarchar(20) NULL;
+
+            IF COL_LENGTH(N'dbo.Trips', N'PaymentTokenId') IS NULL
+                ALTER TABLE dbo.Trips ADD PaymentTokenId uniqueidentifier NULL;
             """, ct);
         await transaction.CommitAsync(ct);
     }

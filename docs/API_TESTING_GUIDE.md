@@ -1,7 +1,7 @@
 # 🚀 SwiftRide - Cẩm Nang Khởi Chạy & Hướng Dẫn Kiểm Thử Từng API (API Testing Guide)
 
 > **Cổng vào tập trung (API Gateway):** `http://localhost:5000`  
-> API REST và SignalR được mô tả trong hợp đồng FE. [Hợp đồng FE](api_contract_and_fe_integration.md)
+> API REST và SignalR được mô tả trong hướng dẫn tích hợp. [Hợp đồng FE](FE_INTEGRATION_GUIDE.md)
 > **Giao thức xác thực:** JWT Bearer (`Authorization: Bearer <TOKEN>`)  
 > **Định dạng dữ liệu:** JSON chuẩn hóa theo mẫu `ApiResponse<T>`  
 > **SignalR Realtime Hub:** `ws://localhost:5000/hubs/trips?access_token=<TOKEN>`
@@ -15,7 +15,7 @@
 Mục 01 tự đăng nhập, lấy `offerId` qua SignalR và kiểm tra báo giá, quyền tài xế, từ chối, hết hạn, hủy và số tiền Wallet. Lượt chạy tạo một giao dịch Wallet trên dữ liệu demo. Khi chờ offer tự hết hạn, Gateway có thể trả 504 cho một lượt Long Polling. Collection mở lượt poll tiếp theo và kiểm tra đúng sự kiện `TripOfferExpired`.
 
 - **02. Gọi API thủ công** dùng **Send** cho từng request.
-- **03. Kiểm thử API mở rộng** dùng **Run folder** với môi trường Local. Các ca kiểm tra trực tiếp microservice dùng `trip_url`, `matching_url` và `payment_url`.
+- **03. Kiểm thử API mở rộng** dùng **Run folder** với môi trường Local. Với ca gọi trực tiếp qua `trip_url`, `matching_url` hoặc `payment_url`, chạy các service bằng `dotnet run` theo cách B. Compose công khai Gateway tại cổng `5000`.
 - **04. Báo giá cần dữ liệu chuẩn bị** dùng **Send** với `expired_quote_id` hoặc `foreign_quote_id`. Đăng nhập lại bằng request Rider trong mục 01 nếu Postman không lưu biến của lượt chạy. Báo giá hết hạn sau 10 phút và có thể đã bị TTL dọn. Ca khác chủ cần báo giá của một tài khoản Rider thứ hai.
 - **05. Thanh toán cần chuyến PaymentPending** dùng **Send**. Đăng nhập bằng Rider sở hữu chuyến, điền `pending_trip_id` rồi gửi **Đọc chuyến PaymentPending** để lấy tài xế, giá quyết toán và idempotency key cho các ca sau. Gửi ca lỗi trước, sau đó chọn một phương thức thanh toán cho mỗi chuyến.
 
@@ -30,7 +30,7 @@ Mục 01 tự đăng nhập, lấy `offerId` qua SignalR và kiểm tra báo gi�
    - [5.1. Nhóm Xác thực & Danh tính (Auth APIs - #01 đến #03)](#51-nhóm-xác-thực--danh-tính-auth-apis---01-đến-03)
    - [5.2. Nhóm Báo giá & Ghép tài xế (Matching APIs - #04 đến #08)](#52-nhóm-báo-giá--ghép-tài-xế-matching-apis---04-đến-08)
    - [5.3. Nhóm Quản lý vòng đời chuyến đi (Trip APIs - #09 đến #18)](#53-nhóm-quản-lý-vòng-đời-chuyến-đi-trip-apis---09-đến-18)
-   - [5.4. Nhóm Gateway Aggregation (#19)](#54-nhóm-gateway-aggregation---19)
+   - [5.4. Nhóm Gateway Aggregation (#19)](#54-nhóm-gateway-aggregation-19)
    - [5.5. Nhóm Thanh toán, Ví & Sổ cái (Payment APIs - #20 đến #24)](#55-nhóm-thanh-toán-ví--sổ-cái-payment-apis---20-đến-24)
    - [5.7. Nhóm Kết nối Realtime SignalR Hub (5 Sự kiện)](#57-nhóm-kết-nối-realtime-signalr-hub-5-sự-kiện)
 6. [Kiểm thử các kịch bản ngoại lệ & Bảo mật (Edge Cases)](#6-kiểm-thử-các-kịch-bản-ngoại-lệ--bảo-mật-edge-cases)
@@ -45,13 +45,13 @@ Compose nạp biến môi trường từ `.env` và build bốn ứng dụng .NE
 
 ```bash
 # 1. Khởi chạy toàn bộ hệ thống
-docker compose up -d --build --remove-orphans
+docker compose up -d --build --wait
 
 # 2. Kiểm tra các dịch vụ đang chạy
 docker compose ps
 ```
 
-Để kiểm thử với nhiều instance, dùng [lệnh scale trong README](../README.md#chạy-nhiều-replica-backend). Chạy các request qua Gateway ở cổng `5000`. Kiểm tra log Gateway để xác nhận request đến cả hai replica và chạy một chuyến Wallet từ tạo chuyến đến `Completed` để kiểm tra SignalR và quyết toán.
+Để kiểm thử nhiều instance, chạy 2 replica cho mỗi service Trip, Matching và Payment rồi gọi Gateway qua cổng `5000`. Kiểm tra `docker compose ps` và chạy cả Wallet lẫn MoMo giả lập từ tạo chuyến đến `Completed`. [Lệnh scale](../README.md#chạy-nhiều-replica-backend)
 
 ### Cách B: Chạy kết hợp Docker (Databases & Kafka) + `dotnet run` (Dành cho Dev / Debug)
 
@@ -62,7 +62,7 @@ docker compose up -d --wait sqlserver mongodb postgres redis kafka
 # Đặt biến này trong từng terminal chạy Trip, Matching hoặc Payment
 export Kafka__BootstrapServers=localhost:9092
 
-# Bước 2: Chạy 4 microservices trên 4 terminal riêng biệt:
+# Bước 2: Chạy Gateway và 3 microservice trên 4 terminal
 # Terminal 1:
 dotnet run --project src/TripService
 
@@ -128,15 +128,15 @@ Bảng dưới đây liệt kê API công khai của Gateway, gồm API gắn b�
 
 ## 3. Tài khoản kiểm thử có sẵn (Seeded Users)
 
-Hệ thống đã nạp sẵn các tài khoản kiểm thử mặc định với mật khẩu dùng chung là `Password123!`:
+Các tài khoản kiểm thử dùng chung mật khẩu `SWIFTRIDE_DEMO_PASSWORD` của môi trường đang chạy. Bảng ghi số dư khi PayDB được nạp lần đầu.
 
-| Vai trò | Email đăng nhập | Mật khẩu | User ID (GUID) | Số dư ví ban đầu |
-| :--- | :--- | :--- | :--- | :--- |
-| **Rider** (Khách) | `rider@swiftride.vn` | `Password123!` | `11111111-1111-1111-1111-111111111111` | `500,000 VND` |
-| **Driver 1** (Tài xế) | `driver1@swiftride.vn` | `Password123!` | `22222222-2222-2222-2222-222222222222` | `100,000 VND` |
-| **Driver 2** (Tài xế) | `driver2@swiftride.vn` | `Password123!` | `33333333-3333-3333-3333-333333333333` | `100,000 VND` |
-| **Driver 3** (Tài xế) | `driver3@swiftride.vn` | `Password123!` | `44444444-4444-4444-4444-444444444444` | `100,000 VND` |
-| **Admin** (Quản trị) | `admin@swiftride.vn` | `Password123!` | `99999999-9999-9999-9999-999999999999` | Tài khoản sàn |
+| Vai trò | Email đăng nhập | User ID (GUID) | Số dư ví ban đầu |
+| :--- | :--- | :--- | :--- |
+| **Rider** (Khách) | `rider@swiftride.vn` | `11111111-1111-1111-1111-111111111111` | `500,000 VND` |
+| **Driver 1** (Tài xế) | `driver1@swiftride.vn` | `22222222-2222-2222-2222-222222222222` | `100,000 VND` |
+| **Driver 2** (Tài xế) | `driver2@swiftride.vn` | `33333333-3333-3333-3333-333333333333` | `100,000 VND` |
+| **Driver 3** (Tài xế) | `driver3@swiftride.vn` | `44444444-4444-4444-4444-444444444444` | `100,000 VND` |
+| **Admin** (Quản trị) | `admin@swiftride.vn` | `99999999-9999-9999-9999-999999999999` | Tài khoản sàn |
 
 ---
 
@@ -149,14 +149,24 @@ flowchart TD
     S1["1. Đăng nhập Rider & Driver lấy JWT"] --> S2["2. Driver bật trạng thái Sẵn sàng"]
     S2 --> S3["3. Rider yêu cầu Báo giá (Quote)"]
     S3 --> S4["4. Rider tạo Chuyến đi (Draft/Requested)"]
-    S4 --> S5["5. Rider chốt giá (Confirm Quote)"]
+    S4 --> S5["5. Rider chốt giá và nguồn tiền"]
     S5 -->|Kafka Pub/Sub| S6["6. Driver nhận cuốc (Accept)"]
     S6 --> S7["7. Driver di chuyển đón khách (Start Route)"]
     S7 --> S8["8. Driver đón khách thành công (Pick Up)"]
     S8 --> S9["9. Rider gọi Aggregation xem vị trí tài xế"]
-    S9 --> S10["10. Driver trả khách (Drop Off)"]
-    S10 -->|Kafka Pub/Sub| S11["11. Payment tự động trừ ví & cộng tài xế 80/20"]
+    S9 --> S10["10. Driver trả khách với body rỗng"]
+    S10 -->|Kafka Pub/Sub| S11["11. Payment quyết toán theo nguồn đã lưu và chia 80/20"]
 ```
+
+### Kiểm thử Wallet và MoMo
+
+1. Đăng nhập Rider và Driver. Tạo hai chuyến kiểm thử riêng. Ở `POST /api/trips/{id}/confirm-quote`, chọn `Wallet` cho chuyến thứ nhất. Với chuyến thứ hai, dùng `Momo` và `paymentTokenId` của Rider từ `GET /api/payment-tokens`.
+2. Cho Driver nhận cuốc, chạy `start-route`, `pick-up`, rồi gửi `drop-off` với body rỗng. Kiểm tra `PaymentCompleted.paymentMethod` và gọi `GET /api/trips/{id}` để xác nhận `status: 7`.
+3. So số dư Rider và Driver trước và sau. Wallet trừ ví Rider bằng `actualFare`. MoMo giả lập ghi nợ `EscrowHolding` và ghi có ví Driver. Gửi lại `drop-off` để xác nhận chuyến chỉ được quyết toán một lần.
+
+Kiểm thử local qua Gateway với 2 replica mỗi backend đã nhận `PaymentCompleted` đúng phương thức và `Completed` ở cả hai chuyến. [Ghi nhận kiểm thử](SWIFTRIDE_COMPLETION_PLAN.md#kiểm-thử-thanh-toán-trên-docker-local)
+
+Để chuẩn bị chuyến `PaymentPending` cho thư mục Postman **05**, tạo nguồn MoMo giả lập bằng `POST /api/payment-tokens` với JWT Rider và body `{"provider":"Momo","token":"tok_fail_postman_test","isDefault":false}`. Dùng `data.id` của nguồn đó khi chốt giá. Hoàn tất trả khách rồi chờ backend thử lại và chuyển chuyến sang trạng thái 5. Khi thanh toán lại, chọn Wallet hoặc một nguồn MoMo hợp lệ khác.
 
 ---
 
@@ -165,29 +175,22 @@ flowchart TD
 ### 5.1. Nhóm Xác thực & Danh tính (Auth APIs - #01 đến #03)
 
 #### API #01: Đăng nhập Rider lấy Access Token (`POST /api/auth/login`)
+
+Đặt biến shell `SWIFTRIDE_DEMO_PASSWORD` bằng mật khẩu demo của Gateway đang chạy.
+
 ```bash
 export RIDER_TOKEN=$(curl -s -X POST http://localhost:5000/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{
-    "email": "rider@swiftride.vn",
-    "password": "Password123!",
-    "role": "Rider"
-  }' | jq -r '.data.accessToken')
-
-echo "Rider Token: $RIDER_TOKEN"
+  -d "$(jq -n --arg password "$SWIFTRIDE_DEMO_PASSWORD" '{email: "rider@swiftride.vn", password: $password, role: "Rider"}')" \
+  | jq -r '.data.accessToken')
 ```
 
 Đăng nhập Driver 1 lấy Access Token:
 ```bash
 export DRIVER_TOKEN=$(curl -s -X POST http://localhost:5000/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{
-    "email": "driver1@swiftride.vn",
-    "password": "Password123!",
-    "role": "Driver"
-  }' | jq -r '.data.accessToken')
-
-echo "Driver Token: $DRIVER_TOKEN"
+  -d "$(jq -n --arg password "$SWIFTRIDE_DEMO_PASSWORD" '{email: "driver1@swiftride.vn", password: $password, role: "Driver"}')" \
+  | jq -r '.data.accessToken')
 ```
 
 #### API #02: Làm mới Token khi hết hạn (`POST /api/auth/refresh`)
@@ -195,7 +198,8 @@ echo "Driver Token: $DRIVER_TOKEN"
 # Lấy Refresh Token từ bước đăng nhập
 REFRESH_TOKEN=$(curl -s -X POST http://localhost:5000/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"email":"rider@swiftride.vn","password":"Password123!"}' | jq -r '.data.refreshToken')
+  -d "$(jq -n --arg password "$SWIFTRIDE_DEMO_PASSWORD" '{email: "rider@swiftride.vn", password: $password}')" \
+  | jq -r '.data.refreshToken')
 
 curl -s -X POST http://localhost:5000/api/auth/refresh \
   -H "Content-Type: application/json" \
@@ -317,10 +321,15 @@ curl -fsS -X PUT "http://localhost:5000/api/trips/$TRIP_ID/quote" \
 curl -fsS -X POST "http://localhost:5000/api/trips/$TRIP_ID/confirm-quote" \
   -H "Authorization: Bearer $RIDER_TOKEN" \
   -H "Content-Type: application/json" \
-  -d "{\"quoteId\":\"$QUOTE_ID\"}" | jq .
+  -d "{\"quoteId\":\"$QUOTE_ID\",\"paymentMethod\":\"Wallet\"}" | jq .
 ```
 
+Để test MoMo giả lập, lấy `id` của nguồn MoMo từ `GET /api/payment-tokens` bằng JWT của Rider. Ở bước chốt giá, gửi `paymentMethod: "Momo"` và `paymentTokenId` bằng ID đó. Sau khi trả khách, kiểm tra `PaymentCompleted.paymentMethod` là `Momo`.
+
 #### API #11: Tra cứu chuyến đi đang hoạt động (`GET /api/trips/active`)
+
+HTTP 404 kèm `TRIP_NOT_FOUND` là kết quả bình thường khi Rider hoặc Driver chưa có chuyến đang hoạt động.
+
 ```bash
 curl -s -X GET http://localhost:5000/api/trips/active \
   -H "Authorization: Bearer $RIDER_TOKEN" | jq .
@@ -364,14 +373,10 @@ curl -s -X PUT http://localhost:5000/api/trips/$TRIP_ID/pick-up \
 ```
 
 #### API #17: Tài xế trả khách tại đích đến (`PUT /api/trips/{id}/drop-off`)
-*(Hoặc dùng alias `POST /trips/{id}/dropoff` - Tự động phát sinh thanh toán ví qua Kafka)*
+Dùng `PUT /api/trips/{id}/drop-off` hoặc alias `POST /trips/{id}/dropoff`. Backend yêu cầu quyết toán qua Kafka theo nguồn tiền khách đã chọn.
 ```bash
 curl -s -X PUT http://localhost:5000/api/trips/$TRIP_ID/drop-off \
-  -H "Authorization: Bearer $DRIVER_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "paymentMethod": "Wallet"
-  }' | jq .
+  -H "Authorization: Bearer $DRIVER_TOKEN" | jq .
 ```
 
 #### API #18: Khách hàng / Tài xế hủy chuyến đi (`PUT /api/trips/{id}/cancel`)
@@ -400,25 +405,26 @@ curl -s -X GET http://localhost:5000/api/trips/$TRIP_ID/overview \
 ### 5.5. Nhóm Thanh toán, Ví & Sổ cái (Payment APIs - #20 đến #24)
 
 #### API #20: Thanh toán thủ công có Idempotency Key (`POST /api/payments/process`)
-*(Hoặc dùng alias `POST /payments` - dùng để thanh toán lại cuốc xe khi rơi vào trạng thái `PaymentPending`)*
+Dùng `POST /api/payments/process` hoặc alias `POST /payments` bằng JWT của Rider chủ chuyến. Đặt `PENDING_TRIP_ID` theo chuyến đang ở `PaymentPending`. Backend xác minh tài xế, chủ chuyến và `actualFare` trước khi ghi sổ.
+
 ```bash
+PENDING_TRIP=$(curl -fsS "http://localhost:5000/api/trips/$PENDING_TRIP_ID" \
+  -H "Authorization: Bearer $RIDER_TOKEN")
+PAYMENT_BODY=$(jq -ce '.data | select(.status == 5) |
+  {tripId: .id, riderId, driverId, amount: .actualFare, paymentMethod: "Wallet"}' <<< "$PENDING_TRIP")
+PAYMENT_KEY="manual_${PENDING_TRIP_ID}_$(date +%s)"
+
 curl -s -X POST http://localhost:5000/api/payments/process \
   -H "Authorization: Bearer $RIDER_TOKEN" \
-  -H "X-Idempotency-Key: pay-idempotency-key-001" \
+  -H "X-Idempotency-Key: $PAYMENT_KEY" \
   -H "Content-Type: application/json" \
-  -d '{
-    "tripId": "11111111-2222-3333-4444-555555555555",
-    "riderId": "11111111-1111-1111-1111-111111111111",
-    "driverId": "22222222-2222-2222-2222-222222222222",
-    "amount": 50000,
-    "paymentMethod": "Wallet"
-  }' | jq .
+  -d "$PAYMENT_BODY" | jq .
 ```
 
 #### API #21: Hoàn tiền Saga & Bút toán sổ cái đảo (`POST /api/payments/{transactionId}/refund`)
 *(Hoặc dùng alias `POST /payments/{id}/refund`)*
 ```bash
-curl -s -X POST http://localhost:5000/api/payments/<TRANSACTION_ID>/refund \
+curl -s -X POST "http://localhost:5000/api/payments/$TRANSACTION_ID/refund" \
   -H "Authorization: Bearer $RIDER_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -481,7 +487,10 @@ curl -s -X GET http://localhost:5000/api/accounts/22222222-2222-2222-2222-222222
 ### 6.1. Test Bảo mật: Tài xế khác cố tình can thiệp chuyến đi (403 Forbidden)
 Nếu dùng token của **Driver 2** để bấm Nhận/Bắt đầu/Đón khách một chuyến đi đã được gán cho **Driver 1**:
 ```bash
-export DRIVER2_TOKEN=$(curl -s -X POST http://localhost:5000/api/auth/login -H "Content-Type: application/json" -d '{"email":"driver2@swiftride.vn","password":"Password123!"}' | jq -r '.data.accessToken')
+export DRIVER2_TOKEN=$(curl -s -X POST http://localhost:5000/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d "$(jq -n --arg password "$SWIFTRIDE_DEMO_PASSWORD" '{email: "driver2@swiftride.vn", password: $password}')" \
+  | jq -r '.data.accessToken')
 
 curl -s -X PUT http://localhost:5000/api/trips/$TRIP_ID/start-route \
   -H "Authorization: Bearer $DRIVER2_TOKEN" | jq .
@@ -523,7 +532,7 @@ curl -s -X PUT http://localhost:5000/api/drivers/22222222-2222-2222-2222-2222222
 ```
 
 ### 6.3. Test Cơ chế chống trùng lặp thanh toán (Idempotency Key Check)
-Gửi 2 request thanh toán liên tiếp với **cùng một `X-Idempotency-Key`**:
+Chuẩn bị một chuyến `PaymentPending` và lấy `PAYMENT_BODY` theo ví dụ API #20. Gửi hai request với cùng body và cùng `X-Idempotency-Key`.
 ```bash
 KEY="idempotency-test-$(date +%s)"
 
@@ -532,16 +541,16 @@ curl -s -X POST http://localhost:5000/api/payments/process \
   -H "Authorization: Bearer $RIDER_TOKEN" \
   -H "X-Idempotency-Key: $KEY" \
   -H "Content-Type: application/json" \
-  -d '{"tripId":"11111111-2222-3333-4444-555555555555","riderId":"11111111-1111-1111-1111-111111111111","driverId":"22222222-2222-2222-2222-222222222222","amount":10000,"paymentMethod":"Wallet"}' | jq .
+  -d "$PAYMENT_BODY" | jq .
 
 # Lần 2 (Gửi lại ngay lập tức)
 curl -s -X POST http://localhost:5000/api/payments/process \
   -H "Authorization: Bearer $RIDER_TOKEN" \
   -H "X-Idempotency-Key: $KEY" \
   -H "Content-Type: application/json" \
-  -d '{"tripId":"11111111-2222-3333-4444-555555555555","riderId":"11111111-1111-1111-1111-111111111111","driverId":"22222222-2222-2222-2222-222222222222","amount":10000,"paymentMethod":"Wallet"}' | jq .
+  -d "$PAYMENT_BODY" | jq .
 ```
-*Kết quả:* Lần 2 trả về ngay kết quả đã lưu mà **không thực hiện trừ tiền hai lần**.
+Lần gửi lại có thể trả `409 PAYMENT_DUPLICATE` hoặc `409 PAYMENT_NOT_PENDING`, tùy thời điểm cập nhật chuyến. Đối chiếu số dư, lịch sử và `PaymentCompleted` để xác nhận chỉ có một lần quyết toán thành công.
 
 ### 6.4. Test Chặn Spam / Rate Limiting (429 Too Many Requests)
 Thử gửi 15 request đăng nhập liên tiếp trong vòng 10 giây (vượt ngưỡng 10 requests/phút của auth rate limiter):

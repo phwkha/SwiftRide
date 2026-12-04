@@ -1,10 +1,7 @@
 # 📡 SwiftRide - Hợp Đồng Giao Tiếp API & Cẩm Nang Tích Hợp Frontend (API Contract & FE Integration Guide)
 
 > **Căn cứ tài liệu kiến trúc gốc:** `RideLite-KienTrucPhanMem.pdf` (Kịch bản cốt lõi Mục 2.2, Sơ đồ kiến trúc logic & YARP Gateway Mục 3.1–3.2, Flowchart vòng đời chuyến đi Mục 4, Chi tiết 3 microservices Mục 5).  
-> **Bộ tài liệu thiết kế đồng bộ:**  
-> - `FUNCTIONAL_DECOMPOSITION_AND_SEQUENCE_DIAGRAMS.md` (Sơ đồ phân rã chức năng & 15 Sơ đồ trình tự)  
-> - `DATABASE_DESIGN.md` (Thiết kế chi tiết 3 CSDL: SQL Server `TripDB`, MongoDB `MatchDB`, PostgreSQL `PayDB`)  
-> - `API_CONTRACT_AND_FE_INTEGRATION.md` (Hợp đồng giao tiếp REST API, YARP Route Alias & SignalR Realtime)  
+> Ví dụ đầy đủ về payload và SignalR được duy trì trong [hướng dẫn tích hợp FE](FE_INTEGRATION_GUIDE.md). [Sơ đồ trình tự](functional_decomposition_and_sequence_diagrams.md) · [Thiết kế dữ liệu](database_design.md)
 > **Cổng vào API duy nhất (Gateway):** `http://localhost:5000`
 
 ## 📑 Cấu Trúc Tài Liệu
@@ -12,13 +9,13 @@
 2. **Khung Phản Hồi Dữ Liệu Chuẩn Bắt Buộc (`ApiResponse<T>`)**
 3. **Cơ Chế Xác Thực JWT & Chuyển Tiếp Header Tại Gateway**
 4. **Bảng Tra Cứu Core API Endpoints & Kênh Realtime SignalR**
-   - 4.1. Bảng Tra Cứu Nhanh 23 Core REST Endpoints (Kèm Route Alias khớp PDF Mục 5)
+   - 4.1. Bảng tra cứu REST endpoints và route alias
    - 4.2. Bảng Tra Cứu 5 Sự Kiện Realtime SignalR Hub (`/hubs/trips`)
 5. **Bộ Định Nghĩa TypeScript Types / Interfaces (Đồng Bộ 100% C# & CSDL)**
 6. **Sơ Đồ Luồng Màn Hình Ứng Dụng (Screen Flow Architecture)**
 7. **Ánh Xạ 10 Trạng Thái Backend Sang Giao Diện UI (State Machine Mapping)**
 8. **Hai Quy Tắc Kỹ Thuật Bắt Buộc Cho FE (Idempotency Key & Realtime Hub)**
-9. **Chi Tiết Danh Mục 23 API Endpoints Kèm Payload Mẫu**
+9. **Danh mục API kèm payload mẫu**
 10. **Từ Điển Mã Lỗi Nghiệp Vụ Chuẩn Hóa (`ErrorCodes` & Gợi Ý UI)**
 11. **Mẫu Cấu Hình Axios Client Chuẩn (Có Auto-Token & Refresh 401)**
 12. **Đặc Tả Tích Hợp Realtime Với ASP.NET Core SignalR Hub (`/hubs/trips`)**
@@ -46,13 +43,13 @@ Theo nguyên tắc Client Architecture trong tài liệu kiến trúc PDF (Mục
 | `POST /payments/{id}/refund` | `POST /api/payments/{transactionId}/refund` | `Payment Service (:5114)` |
 
 ### 📖 Trang Tra Cứu OpenAPI / Scalar UI Trực Tiếp
-- **Module Chuyến đi (Trip Service):** `http://localhost:5105/scalar/v1`
-- **Module Tìm xe & Báo giá (Matching Service):** `http://localhost:5248/scalar/v1`
+- **Module Chuyến đi (Trip Service):** `http://localhost:5105/openapi/v1.json`
+- **Module Tìm xe & Báo giá (Matching Service):** `http://localhost:5248/openapi/v1.json`
 - **Module Thanh toán & Ví (Payment Service):** `http://localhost:5114/scalar/v1`
 
 ## 2. Khung Phản Hồi Dữ Liệu Chuẩn Bắt Buộc (`ApiResponse<T>`)
 
-Mọi phản hồi HTTP từ Gateway và các Microservices đều được bao bọc bởi cấu trúc JSON generic thống nhất (đính kèm `traceId` phục vụ OpenTelemetry theo Mục 9.3 PDF):
+Các API nghiệp vụ dùng `ApiResponse<T>`. Một số lỗi do xác thực, Gateway hoặc nền tảng trả có thể chỉ có mã HTTP. `traceId` có thể là `null`.
 
 ### 2.1. Phản hồi thành công (200 OK / 201 Created)
 ```json
@@ -61,7 +58,7 @@ Mọi phản hồi HTTP từ Gateway và các Microservices đều được bao 
   "message": "Success",
   "data": {
     "id": "c1f7b7d8-21d4-4e2b-a48e-2e457e5b1234",
-    "status": "DriverAccepted",
+    "status": 1,
     "estimatedFare": 65000.0
   },
   "meta": null,
@@ -122,7 +119,7 @@ sequenceDiagram
 
 ## 4. Bảng Tra Cứu Core API Endpoints & Kênh Realtime SignalR
 
-### 4.1. Bảng Tra Cứu Nhanh 23 Core REST Endpoints
+### 4.1. Bảng Tra Cứu Nhanh Core REST Endpoints
 
 | STT | Phân Hệ | Method | Endpoint Route (Kèm Alias PDF) | Service Phụ Trách & CSDL | Mã Chức Năng | Sơ Đồ Trình Tự | Mục Đích Nghiệp Vụ Cốt Lõi |
 | :-: | :--- | :-: | :--- | :--- | :-: | :-: | :--- |
@@ -132,11 +129,11 @@ sequenceDiagram
 | **4** | Pricing | `POST` | `/api/matching/quote` (`POST /quote`) | Matching (MongoDB) | **F3.1** | **SD 09** | Ước lượng cước phí động theo công thức kèm TTL 10m |
 | **5** | Matching | `POST` | `/api/matching/find-drivers` (`POST /match`) | Matching (MongoDB) | **F3.3** | **SD 11** | Quét tìm danh sách tài xế khả dụng quanh tọa độ đón |
 | **6** | Driver | `GET` | `/api/drivers/{id}/location` | Matching (MongoDB) | **F3.2** | **SD 10** | Rider lấy tọa độ GPS mới nhất của xe tài xế đang đến đón |
-| **7** | Driver | `PUT` | `/api/drivers/{id}/location` | Matching (MongoDB) | **F3.2** | **SD 10** | Driver gửi GPS (`lat`, `lng`, `bearing`, `speed`) mỗi 10s |
+| **7** | Driver | `PUT` | `/api/drivers/{id}/location` | Matching (MongoDB) | **F3.2** | **SD 10** | Driver gửi `latitude`, `longitude`, `bearing`, `speed` theo chu kỳ do ứng dụng thiết lập |
 | **8** | Driver | `PUT` | `/api/drivers/{id}/availability` | Matching (MongoDB) | **F3.2** | **SD 10** | Driver bật / tắt trạng thái nhận chuyến (`is_available`) |
 | **9** | Trip | `POST` | `/api/trips` (`POST /trips`) | TripService (SQL Server) | **F2.1** | **SD 03** | Khách tạo chuyến mới ở trạng thái `Requested` (`FareConfirmed = false`) |
 | | Trip | `PUT` | `/api/trips/{id}/quote` | TripService | **F2.2** | **SD 04** | Gắn báo giá vào chuyến Requested và kiểm tra Rider, hạn, tuyến và loại xe |
-| **10** | Trip | `POST` | `/api/trips/{id}/confirm-quote` | TripService (SQL Server) | **F2.2** | **SD 04** | Khách xác nhận đồng ý báo giá -> Ghi Outbox `TripRequestedEvent` |
+| **10** | Trip | `POST` | `/api/trips/{id}/confirm-quote` | TripService (SQL Server) | **F2.2** | **SD 04** | Khách xác nhận giá và nguồn tiền, rồi Trip ghi `TripRequestedEvent` |
 | **11** | Trip | `GET` | `/api/trips/active` | TripService (SQL Server) | **F1.1, F2.6** | **SD 01, SD 06** | Lấy chuyến đi đang chạy dở của User (F5 khôi phục hành trình) |
 | **12** | Trip | `GET` | `/api/trips/{id}` | TripService (SQL Server) | **F2.4, F2.6** | **SD 06, SD 08** | Tra cứu chi tiết và Fallback Polling trạng thái cuốc xe (mỗi 3s) |
 | **13** | Trip | `PUT` | `/api/trips/{id}/accept` (`POST /trips/{id}/driver-accept`) | TripService (SQL Server) | **F2.3** | **SD 05** | Tài xế nhận cuốc xe (khóa lạc quan `RowVersion`) |
@@ -147,9 +144,10 @@ sequenceDiagram
 | **18** | Trip | `PUT` | `/api/trips/{id}/cancel` | TripService (SQL Server) | **F2.5** | **SD 04, SD 07** | Hủy chuyến trước khi đón (`Cancelled` + hoàn lại tài xế) |
 | **19** | Payment | `POST` | `/api/payments/process` (`POST /payments`) | Payment (PostgreSQL) | **F4.1, F4.2** | **SD 12, SD 13** | Thanh toán lại thủ công khi `PaymentPending` (Sổ cái kép + Idempotency) |
 | **20** | Payment | `POST` | `/api/payments/{transactionId}/refund` (`POST /payments/{id}/refund`) | Payment (PostgreSQL) | **F4.3** | **SD 14** | Hoàn tiền & Giao dịch bồi thường Saga (Đảo sổ cái kép) |
-| **21** | Payment | `POST` | `/api/payment-tokens` | Payment (PostgreSQL) | **F4.4** | **SD 15** | Liên kết nguồn tiền (`Momo`/`VNPay`/`Stripe`) chuẩn PCI-DSS |
+| **21** | Payment | `POST` | `/api/payment-tokens` | Payment (PostgreSQL) | **F4.4** | **SD 15** | Lưu nguồn tiền giả lập (`Momo`/`VNPay`/`Stripe`) |
 | **22** | Payment | `GET` | `/api/payment-tokens` | Payment (PostgreSQL) | **F4.4** | **SD 15** | Lấy danh sách thẻ/ví đã liên kết của người dùng |
 | **23** | Payment | `GET` | `/api/accounts/{ownerId}` | Payment (PostgreSQL) | **F4.1** | **SD 12, SD 13** | Tra cứu số dư tài khoản ví Khách hàng / Tài xế |
+| **24** | Gateway | `GET` | `/api/trips/{id}/overview` | Gateway, TripService và MatchingService | **F2.4** | **SD 10** | Đọc chuyến và vị trí tài xế đã lưu nếu có |
 
 ### 4.2. Bảng Tra Cứu 5 Sự Kiện Realtime SignalR Hub (`/hubs/trips`)
 
@@ -159,7 +157,7 @@ SignalR Hub được đặt tại `Trip Service (:5105)` và kết nối qua YAR
 | :-: | :--- | :-: | :--- | :--- | :-: | :--- | :--- |
 | **1** | `ReceiveTripOffer` | Server -> Client | `driver_{driverId}` | TripService lưu offer cho tài xế Matching đã giữ | **SD 11** | `tripId`, `offerId`, `pickupAddress`, `dropoffAddress`, `estimatedFare`, `expiresAt` | **Driver App:** Bật Modal đếm ngược 15s kèm âm thanh cảnh báo, hiển thị nút "Nhận cuốc" và "Từ chối". |
 | **2** | `TripOfferExpired` | Server -> Client | `driver_{driverId}` | Quá hạn 15s mà tài xế không bấm Nhận | **SD 11** | `tripId`, `offerId`, `message` | **Driver App:** Tự động đóng popup mời cuốc, đưa app về lại trạng thái chờ cuốc xe mới. |
-| **3** | `TripStatusChanged` | Server -> Client | `trip_{tripId}` | Trạng thái chuyến đi thay đổi (`DriverAccepted`, `EnRoute`, `PickedUp`, `DroppedOff`, `PaymentPending`, `Paid`, `Completed`, `Cancelled`, `Failed`) | **SD 05, 06, 07, 08, 11, 13** | `tripId`, `newStatus`, `driverInfo`, `cancellationReason`, `timestamp` | **Rider & Driver App:** Chuyển đổi màn hình lập tức theo State Machine (Mục 7). |
+| **3** | `TripStatusChanged` | Server -> Client | `trip_{tripId}` | Trạng thái chuyến đi thay đổi (`DriverAccepted`, `EnRoute`, `PickedUp`, `DroppedOff`, `PaymentPending`, `Paid`, `Completed`, `Cancelled`, `Failed`) | **SD 05, 06, 07, 08, 11, 13** | `tripId`, `newStatus`, `driverId` khi có, `cancellationReason`, `timestamp` | **Rider & Driver App:** Chuyển đổi màn hình lập tức theo State Machine (Mục 7). |
 | **4** | `DriverLocationUpdated` | Server -> Client | `trip_{tripId}` | Driver App gửi GPS định kỳ 10s khi đang đi đón / chở khách | **SD 10** | `driverId`, `latitude`, `longitude`, `bearing`, `speed`, `updatedAt` | **Rider App:** Di chuyển mượt mà (smooth animation interpolation) icon xe tài xế trên bản đồ và tính lại ETA. |
 | **5** | `PaymentCompleted` | Server -> Client | `trip_{tripId}` | Payment Service thanh toán qua Sổ cái kép thành công | **SD 08, SD 12** | `tripId`, `transactionId`, `totalAmount`, `paymentMethod`, `netEarnings`, `status: "Success"` | **Rider:** Hiển thị Màn hình Hóa đơn;<br/>**Driver:** Hiển thị Doanh thu cuốc xe thực nhận (+80%). |
 
@@ -200,17 +198,19 @@ export interface LoginResponse {
 }
 
 // ==================== 3. VÒNG ĐỜI CHUYẾN ĐI (10 TRẠNG THÁI) ====================
-export type TripStatus =
-  | "Requested" // 0: Khách vừa tạo yêu cầu
-  | "DriverAccepted" // 1: Tài xế đã bấm nhận
-  | "EnRoute" // 2: Tài xế đang đến điểm đón
-  | "PickedUp" // 3: Khách đã lên xe
-  | "DroppedOff" // 4: Đã trả khách tại đích đến
-  | "PaymentPending" // 5: Lỗi trừ tiền tạm thời, chờ xử lý
-  | "Paid" // 6: Đã trừ tiền thành công
-  | "Completed" // 7: Kết thúc hoàn tất toàn bộ cuốc xe
-  | "Cancelled" // 8: Khách hoặc tài xế hủy trước khi đón
-  | "Failed"; // 9: Tài xế từ chối vượt quá k lần thử
+export enum TripStatus {
+  Requested = 0,
+  DriverAccepted = 1,
+  EnRoute = 2,
+  PickedUp = 3,
+  DroppedOff = 4,
+  PaymentPending = 5,
+  Paid = 6,
+  Completed = 7,
+  Cancelled = 8,
+  Failed = 9,
+}
+export type TripStatusName = keyof typeof TripStatus;
 
 export type VehicleType = "Bike" | "Car4" | "Car7";
 
@@ -232,6 +232,7 @@ export interface TripDto {
   estimatedFare: number;
   actualFare: number | null;
   fareConfirmed: boolean;
+  paymentMethod: PaymentMethodType | null;
   driverRejectionCount: number;
   createdAt: string;
   acceptedAt?: string | null;
@@ -256,7 +257,9 @@ export interface CreateTripRequest {
 }
 
 export interface ConfirmQuoteRequest {
-  quoteId: string;
+  quoteId?: string;
+  paymentMethod: PaymentMethodType;
+  paymentTokenId?: string | null; // Bắt buộc với Momo, VNPay hoặc Stripe.
 }
 
 export interface RejectTripRequest {
@@ -420,8 +423,8 @@ export interface TripOfferExpiredPayload {
 
 export interface TripStatusChangedPayload {
   tripId: string;
-  newStatus: TripStatus;
-  driverInfo?: DriverLocationDto | null;
+  newStatus: TripStatusName;
+  driverId?: string | null;
   cancellationReason?: string | null;
   timestamp: string;
 }
@@ -430,8 +433,8 @@ export interface DriverLocationUpdatedPayload {
   driverId: string;
   latitude: number;
   longitude: number;
-  bearing?: number;
-  speed?: number;
+  bearing: number | null;
+  speed: number | null;
   updatedAt: string;
 }
 
@@ -501,22 +504,22 @@ flowchart TD
 ## 8. Hai Quy Tắc Kỹ Thuật Bắt Buộc Cho FE (Idempotency Key & Realtime Hub)
 
 ### Quy Tắc 1: Phân Định Thanh Toán Tự Động (Outbox) & Thanh Toán Thủ Công (`X-Idempotency-Key`)
-- **Luồng chính (Tự động 100%):** Khi tài xế bấm `PUT /api/trips/{id}/drop-off`, Backend tự động bắn `TripDroppedOffEvent` kèm khóa `idempotencyKey = "pay_trip_" + tripId` để trừ tiền mà Frontend **không cần** gọi thêm API thanh toán.
-- **Luồng dự phòng (Chỉ khi `status === "PaymentPending"`):** Nếu cổng thanh toán lỗi tạm thời khiến chuyến đi dừng ở `PaymentPending` (SD 13), giao diện Rider mới hiển thị nút **[Thanh toán lại]** gọi `POST /api/payments/process`. Khi gọi API này, FE bắt buộc gắn Header `X-Idempotency-Key` định danh theo `tripId`:
+- **Luồng tự động.** Rider gửi phương thức và nguồn tiền khi chốt giá. Tài xế gọi `PUT /api/trips/{id}/drop-off` với body rỗng. Backend phát `TripDroppedOffEvent` kèm lựa chọn đã lưu và khóa `pay_trip_${tripId}`.
+- **Thanh toán lại.** Khi `status === TripStatus.PaymentPending`, Rider chủ chuyến có thể gọi `POST /api/payments/process`. Client tạo `X-Idempotency-Key` theo thao tác thanh toán, giữ nguyên khóa và payload nếu chỉ thử gửi lại do lỗi kết nối.
   ```typescript
-  const idempotencyKey = `pay_trip_${tripId}_manual`;
+  const idempotencyKey = `manual_${tripId}_${actionId}`;
   headers: {
     'Authorization': `Bearer ${accessToken}`,
     'X-Idempotency-Key': idempotencyKey
   }
   ```
-- Nhờ khóa `pay_trip_${tripId}_manual` và Unique Filtered Index trên bảng `transactions(trip_id)`, hệ thống cam kết không bao giờ trừ tiền 2 lần cho cùng một chuyến đi.
+- Redis, bản ghi idempotency và unique index trên giao dịch thành công phối hợp để ngăn ghi nhận thu cước trùng. Khi nhận 409, đọc lại trạng thái chuyến và đối chiếu `PaymentCompleted`.
 
 ### Quy Tắc 2: Cơ Chế Realtime SignalR Hub (`/hubs/trips`) Kết Hợp Fallback Polling
 - **Phương thức chính (Primary - Full Realtime):** Kết nối WebSocket tới `http://localhost:5000/hubs/trips` (YARP proxy vào `Trip Service`).
 - **Phương thức dự phòng (Fallback Graceful Degradation):** Nếu kết nối WebSocket bị gián đoạn mạng, Frontend tự động kích hoạt Polling `GET /api/trips/{currentTripId}` mỗi 3 giây.
 
-## 9. Chi Tiết Danh Mục 23 API Endpoints Kèm Payload Mẫu
+## 9. Danh mục API kèm payload mẫu
 
 ### 9.1. Nhóm Xác Thực (Auth - Gateway)
 
@@ -525,7 +528,7 @@ flowchart TD
   ```json
   {
     "email": "rider@swiftride.vn",
-    "password": "Password123!",
+    "password": "<mật khẩu demo của môi trường>",
     "role": "Rider"
   }
   ```
@@ -533,7 +536,7 @@ flowchart TD
   ```json
   {
     "statusCode": 200,
-    "message": "Login successful",
+    "message": "Đăng nhập thành công",
     "data": {
       "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
       "refreshToken": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
@@ -654,18 +657,19 @@ flowchart TD
     "dropoffAddress": "280 An Dương Vương, Quận 5"
   }
   ```
-- **Response (201 Created):** `TripDto` với `status: "Requested"`, `fareConfirmed: false`.
+- HTTP `201` trả `TripDto` với `status: 0`, `fareConfirmed: false`.
 
 #### Gắn báo giá (`PUT /api/trips/{id}/quote`) - SD 04
 
 Gửi `{"quoteId":"6a9e1e3e-4fa0-459f-bb24-9b2f6efc8721"}` với JWT của Rider sở hữu chuyến. TripService lấy cước, quãng đường và thời gian dự kiến từ Matching/Pricing.
 
 #### 10. Khách xác nhận báo giá (`POST /api/trips/{id}/confirm-quote`) - SD 04
-- **Request Body:** `{"quoteId": "6a9e1e3e-4fa0-459f-bb24-9b2f6efc8721"}`
-- **Response (200 OK):** `TripDto` với `fareConfirmed: true`, lần xác nhận đầu chốt giá và ghi một `TripRequestedEvent` vào outbox. Các lần gửi lại cùng quoteId trả về trạng thái hiện tại.
+- Ví dụ body dùng Wallet là `{"quoteId":"6a9e1e3e-4fa0-459f-bb24-9b2f6efc8721","paymentMethod":"Wallet"}`. Với MoMo, VNPay hoặc Stripe, thêm `paymentTokenId` từ danh sách nguồn của Rider.
+- HTTP `200` trả `TripDto` với `fareConfirmed: true` và `paymentMethod`. Lần xác nhận đầu lưu lựa chọn và ghi một `TripRequestedEvent` vào outbox. Các lần gửi lại cùng báo giá và nguồn tiền trả về trạng thái hiện tại.
 
 #### 11. Lấy chuyến đi đang hoạt động của User (`GET /api/trips/active`) - SD 01, SD 06
-- **Response (200 OK):** Trả về `TripDto` đang chạy dở (hoặc `null` nếu không có).
+- HTTP `200` trả về `TripDto` của chuyến đang hoạt động trong `data`.
+- HTTP `404` kèm mã `TRIP_NOT_FOUND` nghĩa là tài khoản chưa có chuyến đang hoạt động. Ứng dụng tài xế tiếp tục gửi vị trí với `activeTripId: null`.
 
 #### 12. Tra cứu chi tiết & Polling trạng thái (`GET /api/trips/{id}`) - SD 06, SD 08
 - **Response (200 OK):** `TripDto` hiện hành.
@@ -678,17 +682,17 @@ Gửi `{"quoteId":"6a9e1e3e-4fa0-459f-bb24-9b2f6efc8721"}` với JWT của Rider
 - Driver gửi `?offerId=<GUID>` từ ReceiveTripOffer. HTTP 200 đóng offer và tìm tài xế khác trong giới hạn 4 lượt. Chuyến chuyển Failed nếu cạn lượt hoặc không còn tài xế phù hợp.
 
 #### 15. Tài xế bắt đầu đi đón (`PUT /api/trips/{id}/start-route`) - SD 06
-- **Response (200 OK):** `TripDto` chuyển sang `status: "EnRoute"`.
+- HTTP `200` trả `TripDto` với `status: 2`.
 
 #### 16. Xác nhận đã đón khách lên xe (`PUT /api/trips/{id}/pick-up` | Alias: `POST /trips/{id}/pickup`) - SD 06
-- **Response (200 OK):** `TripDto` chuyển sang `status: "PickedUp"`.
+- HTTP `200` trả `TripDto` với `status: 3`.
 
 #### 17. Xác nhận đã trả khách tại đích (`PUT /api/trips/{id}/drop-off` | Alias: `POST /trips/{id}/dropoff`) - SD 06
-- **Response (200 OK):** `TripDto` chuyển sang `status: "DroppedOff"`, kích hoạt Outbox phát `TripDroppedOffEvent` sang Payment Service.
+- Gửi body rỗng. HTTP `200` trả `TripDto` ở trạng thái `DroppedOff` và kích hoạt `TripDroppedOffEvent` với phương thức và nguồn tiền đã lưu khi chốt giá.
 
 #### 18. Hủy chuyến đi (`PUT /api/trips/{id}/cancel`) - SD 04, SD 07
 - **Request Body:** `{"reason": "Thay đổi lịch trình đột xuất"}`
-- **Response (200 OK):** `TripDto` chuyển sang `status: "Cancelled"`.
+- HTTP `200` trả `TripDto` với `status: 8`.
 
 ### 9.4. Nhóm Quyết Toán & Sổ Cái Kép (Payment Service)
 
@@ -728,6 +732,10 @@ Gửi `{"quoteId":"6a9e1e3e-4fa0-459f-bb24-9b2f6efc8721"}` với JWT của Rider
 #### 23. Tra cứu số dư tài khoản ví (`GET /api/accounts/{ownerId}`) - SD 12, SD 13
 - **Response (200 OK):** `AccountDto`.
 
+#### 24. Tổng hợp chuyến và vị trí tài xế (`GET /api/trips/{id}/overview`)
+
+HTTP `200` trả `data.trip` và `data.driverLocation`. Vị trí có thể là `null` khi chuyến chưa có tài xế hoặc MatchingService chưa có tọa độ phù hợp. [Payload overview](FE_INTEGRATION_GUIDE.md#19-tổng-hợp-chuyến-và-vị-trí)
+
 ## 10. Từ Điển Mã Lỗi Nghiệp Vụ Chuẩn Hóa (`ErrorCodes` & Gợi Ý UI)
 
 | Mã Lỗi (`code`) | HTTP Status | Giải Thích Ngữ Cảnh & Gợi Ý UI (Toast / Dialog) |
@@ -735,13 +743,15 @@ Gửi `{"quoteId":"6a9e1e3e-4fa0-459f-bb24-9b2f6efc8721"}` với JWT của Rider
 | `VALIDATION_ERROR` | 422 | "Dữ liệu không hợp lệ. Vui lòng kiểm tra lại thông tin đã nhập." |
 | `UNAUTHORIZED` | 401 | "Phiên đăng nhập đã hết hạn. Hệ thống đang tự động kết nối lại..." |
 | `FORBIDDEN` | 403 | "Bạn không có quyền thực hiện thao tác này." |
-| `TRIP_NOT_FOUND` | 404 | "Không tìm thấy thông tin chuyến đi này." |
+| `TRIP_NOT_FOUND` | 404 | `/api/trips/active` dùng mã này khi chưa có chuyến. Với `/api/trips/{id}`, kiểm tra lại ID chuyến. |
 | `TRIP_INVALID_TRANSITION` | 409 | "Thao tác không hợp lệ với trạng thái hiện tại của chuyến đi." |
-| `TRIP_ALREADY_ACCEPTED` | 409 | "Cuốc xe đã được một tài xế khác nhận trước đó." |
+| `OFFER_NOT_ACTIVE`, `OFFER_EXPIRED` | 409 | Đóng lời mời và tải lại trạng thái. |
 | `TRIP_CONCURRENCY_CONFLICT` | 409 | "Dữ liệu bị thay đổi bởi phiên khác, vui lòng thử lại." |
-| `NO_DRIVERS_NEARBY` | 404 | "Hiện không có tài xế nào quanh khu vực này. Vui lòng thử lại sau ít phút." |
-| `DRIVER_NOT_AVAILABLE` | 422 | "Tài xế hiện đang bận hoặc đã tắt nhận cuốc." |
-| `QUOTE_EXPIRED` | 410 | "Báo giá cước đã hết hạn (quá 10 phút). Vui lòng tải lại báo giá mới." |
+| `DRIVER_RESERVED` | 409 | Tài xế đang được giữ cho chuyến khác. |
+| `QUOTE_EXPIRED` | 409 | Tạo báo giá mới và gắn lại trước khi chốt. |
+| `INVALID_PAYMENT_METHOD`, `PAYMENT_TOKEN_REQUIRED` | 400 | Chọn phương thức hợp lệ và nguồn tiền liên kết nếu cần. |
+| `INVALID_PAYMENT_TOKEN` | 400 hoặc 422 | Wallet dùng ID rỗng. Phương thức liên kết yêu cầu nguồn của chính Rider và đúng provider. |
+| `PAYMENT_SELECTION_CHANGED`, `PAYMENT_SELECTION_REQUIRED` | 409 | Đọc lại chuyến và lựa chọn đã chốt. |
 | `INSUFFICIENT_BALANCE` | 422 | "Số dư trong ví không đủ để thanh toán. Vui lòng nạp thêm tiền." |
 | `PAYMENT_DUPLICATE` | 409 | "Giao dịch của chuyến đi này đã được xử lý, không thể trừ tiền lặp." |
 | `LEDGER_UNBALANCED` | 500 | "Lỗi kế toán hệ thống: Bút toán không cân bằng. Vui lòng liên hệ CSKH." |
@@ -849,10 +859,7 @@ export function useTripRealtime(tripId: string | null) {
       // 1. Lắng nghe cập nhật trạng thái cuốc xe (Requested -> DriverAccepted -> EnRoute -> PickedUp -> DroppedOff -> Paid -> Completed)
       signalRService.onTripStatusChanged((payload) => {
         if (!isSubscribed || payload.tripId !== tripId) return;
-        setTripStatus(payload.newStatus);
-        if (payload.driverInfo) {
-          setDriverLocation(payload.driverInfo);
-        }
+        setTripStatus(TripStatus[payload.newStatus]);
       });
 
       // 2. Lắng nghe tọa độ GPS xe di chuyển (khớp 100% DriverLocationDto)

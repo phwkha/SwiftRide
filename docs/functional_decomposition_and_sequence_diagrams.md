@@ -1,10 +1,7 @@
 # 🗺️ SwiftRide - Sơ Đồ Phân Rã Chức Năng & Các Sơ Đồ Trình Tự Chi Tiết (Functional Decomposition & Sequence Diagrams)
 
 > **Căn cứ tài liệu kiến trúc gốc:** `RideLite-KienTrucPhanMem.pdf` (Bài toán SwiftRide, Kịch bản end-to-end Mục 2.2, Công thức tính giá Mục 2.3, Flowchart vòng đời chuyến đi Mục 4, Chi tiết 3 microservices Mục 5, Nguyên tắc SOLID & Design Patterns Mục 6–7, Trade-off & Yêu cầu chất lượng Mục 9).  
-> **Bộ tài liệu thiết kế đồng bộ:**  
-> - `FUNCTIONAL_DECOMPOSITION_AND_SEQUENCE_DIAGRAMS.md` (Phân rã chức năng & 15 Sơ đồ trình tự)  
-> - `DATABASE_DESIGN.md` (Thiết kế chi tiết 3 CSDL: SQL Server `TripDB`, MongoDB `MatchDB`, PostgreSQL `PayDB`)  
-> - `API_CONTRACT_AND_FE_INTEGRATION.md` (Hợp đồng giao tiếp REST API, YARP Route Alias & SignalR Realtime)
+> Các sơ đồ trình bày luồng nghiệp vụ ở mức service. Đối chiếu payload, mã lỗi và thứ tự gọi ở [Luồng hoạt động API](LUONG_HOAT_DONG_API.md). [Thiết kế dữ liệu](database_design.md) · [Hợp đồng tích hợp FE](FE_INTEGRATION_GUIDE.md)
 
 ## 📑 Cấu Trúc Tài Liệu
 1. **Sơ Đồ Cây Phân Rã Chức Năng Hệ Thống (Functional Decomposition Tree)**
@@ -46,7 +43,7 @@ flowchart TD
     %% Nhóm 2: Trip Service
     Root --> G2["2. Quản Lý Vòng Đời Chuyến Đi (Trip Service :5105 - SQL Server TripDB)"]
     G2 --> F21["F2.1: Khởi tạo yêu cầu chuyến xe (Status = Requested)"]
-    G2 --> F22["F2.2: Khách hàng xác nhận / từ chối báo giá (Kích hoạt Outbox tìm xe)"]
+    G2 --> F22["F2.2: Khách chốt báo giá và nguồn tiền để bắt đầu tìm xe"]
     G2 --> F23["F2.3: Tài xế chấp nhận cuốc xe (State Pattern & RowVersion)"]
     G2 --> F24["F2.4: Tiến trình đón & trả khách (EnRoute -> PickedUp -> DroppedOff)"]
     G2 --> F25["F2.5: Hủy chuyến đi trước khi đón (Trip Cancellation)"]
@@ -144,8 +141,8 @@ sequenceDiagram
     Rider->>GW: POST /api/trips (Alias: POST /trips)<br/>{ quoteId, pickupLatitude, pickupLongitude, pickupAddress, dropoffLatitude, dropoffLongitude, dropoffAddress, vehicleType }
     GW->>Trip: Forward Request (kèm X-User-Id = RiderId)
     
-    opt Nếu Client chưa truyền sẵn báo giá hoặc cần xác minh Quote hợp lệ
-        Trip->>Match: GET/POST kiểm tra thông tin báo giá (quoteId / tọa độ)
+    opt Client gửi quoteId khi tạo chuyến
+        Trip->>Match: GET /internal/quotes/{id} với JWT Rider
         Match-->>Trip: Thông tin cự ly d, thời gian t, tổng cước ước tính p
     end
 
@@ -168,23 +165,31 @@ sequenceDiagram
     actor Rider as Rider App
     participant GW as API Gateway (:5000)
     participant Trip as Trip Service (:5105)
+    participant Match as Matching & Pricing
+    participant Pay as Payment Service
     participant SQL as SQL Server (TripDB)
     participant Worker as Outbox Publisher Worker
     participant Bus as Kafka Event Bus
 
     Note over Rider: Sau khi xem báo giá hiển thị trên màn hình
     alt Trường hợp 1: Rider ĐỒNG Ý giá cước (Kích hoạt tìm tài xế)
-        Rider->>GW: POST /api/trips/{id}/confirm-quote { quoteId }
-        GW->>Trip: Forward
+        Rider->>GW: POST /api/trips/{id}/confirm-quote với quoteId, paymentMethod, paymentTokenId khi cần
+        GW->>Trip: Chuyển tiếp JWT Rider
+        Trip->>Match: GET /internal/quotes/{quoteId} để xác minh báo giá
+        opt Rider chọn Momo, VNPay hoặc Stripe
+            Trip->>Pay: GET /api/payment-tokens với JWT Rider
+            Pay-->>Trip: Nguồn tiền của Rider
+            Trip->>Trip: Đối chiếu ID nguồn và provider
+        end
         Trip->>SQL: BEGIN TRANSACTION
-        Trip->>SQL: UPDATE Trips SET FareConfirmed = 1, UpdatedAt = UtcNow WHERE Id = @id AND Status = 'Requested'
+        Trip->>SQL: Lưu FareConfirmedAt, PaymentMethod, PaymentTokenId và lượt ghép đầu tiên
         Trip->>SQL: INSERT INTO TripStatusHistories (TripId, FromStatus = 'Requested', ToStatus = 'Requested', Reason = 'Rider confirmed fare quote', ChangedAt = UtcNow)
         Trip->>SQL: INSERT INTO OutboxMessages (Id, EventType = 'TripRequestedEvent', Payload = JSON(tripId, riderId, pickup, dropoff, vehicleType, estimatedFare), CreatedAt = UtcNow)
         Trip->>SQL: COMMIT TRANSACTION
-        Trip-->>GW: 200 OK: ApiResponse (TripDto { status: 'Requested', fareConfirmed: true })
+        Trip-->>GW: 200 OK với status 0, fareConfirmed true và paymentMethod
         GW-->>Rider: 200 OK (Chuyển sang màn hình Radar chờ ghép tài xế)
 
-        loop Tiến trình Outbox Worker quét mỗi 2 giây
+        loop Worker đọc outbox sau commit
             Worker->>SQL: SELECT TOP 20 * FROM OutboxMessages WHERE ProcessedAt IS NULL ORDER BY CreatedAt
             SQL-->>Worker: Bản ghi TripRequestedEvent
             Worker->>Bus: Publish TripRequestedEvent (tripId, pickupLat, pickupLng, vehicleType, estimatedFare, excludedDriverIds: [])
@@ -232,7 +237,7 @@ sequenceDiagram
         Trip->>SQL: INSERT INTO OutboxMessages (Id, EventType = 'TripAcceptedEvent', Payload = JSON(tripId, driverId, riderId), CreatedAt = UtcNow)
         Trip->>SQL: COMMIT TRANSACTION
 
-        Trip-->>Rider: SignalR TripHub Push to Group trip_{id}: TripStatusChanged(DriverAccepted, driverInfo)
+        Trip-->>Rider: TripStatusChanged với newStatus DriverAccepted và driverId
         Trip-->>GW: 200 OK: ApiResponse (TripDto { status: 'DriverAccepted', driverId })
         GW-->>Driver: 200 OK (Chuyển sang màn hình điều hướng đi đón khách)
 
@@ -288,20 +293,20 @@ sequenceDiagram
 
     %% Mốc 3: Đã trả khách tại đích
     Note over Driver,Rider: MỐC 3: Đã đến điểm đích và trả khách (Kích hoạt Outbox Thanh toán)
-    Driver->>GW: PUT /api/trips/{id}/drop-off (Alias: POST /trips/{id}/dropoff)
+    Driver->>GW: PUT /api/trips/{id}/drop-off với body rỗng
     GW->>Trip: Forward
     Trip->>Trip: State Machine: PickedUp -> DroppedOff
     Trip->>SQL: BEGIN TRANSACTION
     Trip->>SQL: UPDATE Trips SET Status = 'DroppedOff', ActualFare = EstimatedFare, DroppedOffAt = UtcNow, UpdatedAt = UtcNow WHERE Id = @id
     Trip->>SQL: INSERT INTO TripStatusHistories (TripId, FromStatus = 'PickedUp', ToStatus = 'DroppedOff', ChangedAt = UtcNow)
-    Trip->>SQL: INSERT INTO OutboxMessages (Id, EventType = 'TripDroppedOffEvent', Payload = JSON(tripId, riderId, driverId, actualFare, idempotencyKey = 'pay_trip_' + tripId), CreatedAt = UtcNow)
+    Trip->>SQL: Ghi TripDroppedOffEvent với actualFare, PaymentMethod, PaymentTokenId và khóa pay_trip theo chuyến
     Trip->>SQL: COMMIT TRANSACTION
     Trip-->>Rider: SignalR TripHub Push to Group trip_{id}: TripStatusChanged(DroppedOff)
     Trip-->>GW: 200 OK: TripDto { status: 'DroppedOff' }
     GW-->>Driver: 200 OK (Chuyển sang màn hình chờ quyết toán tự động)
 
     Worker->>SQL: Quét OutboxMessages chưa xử lý
-    Worker->>Bus: Publish TripDroppedOffEvent (tripId, riderId, driverId, actualFare, idempotencyKey = 'pay_trip_' + tripId)
+    Worker->>Bus: Publish TripDroppedOffEvent theo dữ liệu đã lưu
     Worker->>SQL: UPDATE OutboxMessages SET ProcessedAt = UtcNow
 ```
 
@@ -434,7 +439,7 @@ sequenceDiagram
     participant Trip as Trip Service (:5105 + SignalR TripHub)
     actor Rider as Rider App
 
-    loop Chu kỳ mỗi 10 giây (khi tài xế Online / Đang chở khách)
+    loop Chu kỳ cập nhật do ứng dụng tài xế thiết lập
         Driver->>GW: PUT /api/drivers/{id}/location<br/>{ "latitude": 10.762887, "longitude": 106.682145, "bearing": 180, "speed": 35, "activeTripId": "f47ac10b..." }
         GW->>Match: Forward (kèm X-User-Id = DriverId)
         Match->>Mongo: db.Drivers.updateOne(<br/>  { driver_id: @driverId },<br/>  { $set: { location: { type: "Point", coordinates: [lng, lat] }, bearing: @bearing, speed: @speed, last_location_updated_at: UtcNow } }<br/>)
@@ -453,7 +458,7 @@ sequenceDiagram
     opt Khi tài xế Bật / Tắt trạng thái sẵn sàng nhận cuốc
         Driver->>GW: PUT /api/drivers/{id}/availability { isAvailable: true / false }
         GW->>Match: Forward
-        Match->>Mongo: db.Drivers.updateOne({ driver_id: @driverId }, { $set: { is_available: @val } })
+        Match->>Mongo: Cập nhật is_available và last_location_updated_at
         Mongo-->>Match: Đã cập nhật trạng thái
         Match-->>GW: 200 OK
         GW-->>Driver: 200 OK
@@ -477,13 +482,15 @@ sequenceDiagram
     Note over Bus,Match: Khi khách xác nhận báo giá (SD 04) hoặc khi tài xế trước từ chối nhưng số lần thử <= k
     Bus->>Match: Consume TripRequestedEvent / RetryMatchingCommand<br/>(tripId, pickupCoordinates, vehicleType, estimatedFare, attempt, excludedDriverIds)
 
-    Match->>Mongo: db.Drivers.findOne({<br/>  is_active: true, is_available: true,<br/>  "vehicle.type": @vehicleType,<br/>  driver_id: { $nin: excludedDriverIds },<br/>  location: { $nearSphere: { $geometry: pickupPoint, $maxDistance: 5000 } }<br/>})
+    Match->>Mongo: Tìm tài xế gần nhất theo NearSphere, đúng loại xe, khả dụng, chưa bị giữ và ngoài danh sách loại trừ
     Mongo-->>Match: Tài xế gần nhất chưa nằm trong danh sách loại trừ (excludedDriverIds)
     
     alt Tìm thấy tài xế khả dụng
-        Match->>Mongo: Tạm khóa trạng thái tài xế: db.Drivers.updateOne({ driver_id }, { $set: { is_available: false } })
-        Match->>Bus: Publish TripOfferDispatchedEvent (tripId, driverId, pickup, dropoff, fare, countdownSeconds = 15)
-        Bus->>Trip: Consume TripOfferDispatchedEvent
+        Match->>Mongo: Giữ tài xế bằng reserved_trip_id và reserved_attempt
+        Match->>Bus: Publish TripOfferProposedEvent
+        Bus->>Trip: Kiểm tra lượt ghép và lưu OfferId, tài xế, hạn 15 giây
+        Trip->>Bus: Outbox publish TripOfferDispatchedEvent
+        Bus->>Trip: Consumer đọc lại offer và gửi SignalR
         Trip-->>Driver: SignalR TripHub Push to Group driver_{driverId}: ReceiveTripOffer (Đếm ngược 15s)
         Note over Driver: Bật Popup mời cuốc: Đếm ngược 15s, hiển thị điểm đón, điểm đến và cước phí
 
@@ -495,18 +502,17 @@ sequenceDiagram
             Driver->>GW: PUT /api/trips/{id}/reject { reason: "Không tiện đường" } (hoặc Timeout Worker kích hoạt sau 15s)
             GW->>Trip: Forward tới Trip Service
             Trip->>Trip: Tăng DriverRejectionCount = DriverRejectionCount + 1,<br/>thêm driverId vào ExcludedDriverIds trong TripDB
-            Trip->>Bus: Publish DriverRejectedOfferEvent (tripId, driverId) để Matching mở lại is_available = true cho tài xế cũ
+            Trip->>Bus: Publish sự kiện đóng lượt để Matching giải phóng reservation
 
-            alt Chưa vượt quá k lần thử (DriverRejectionCount <= k, ví dụ k = 3)
-                Trip->>Bus: Outbox Publish RetryMatchingCommand (tripId, attempt = DriverRejectionCount + 1, excludedDriverIds)
+            alt Lượt ghép hiện tại nhỏ hơn 4
+                Trip->>Bus: Outbox publish RetryMatchingCommand với lượt ghép mới
                 Note over Match,Trip: Quay lại đầu kịch bản SD 11 để tìm tài xế tiếp theo (loại trừ các tài xế đã từ chối)
-            else Đã vượt quá k lần thử (DriverRejectionCount > k)
-                Note over Trip: Vượt quá k lần thử theo quy định Flowchart Mục 4 PDF
+            else Đã dùng hết 4 lượt
                 Trip->>Trip: State Machine: Chuyển trạng thái sang Status = 'Failed' (Kết thúc: Không thành công)
                 Trip-->>Rider: SignalR TripHub Push to Group trip_{tripId}: TripStatusChanged(Failed, "Các tài xế quanh khu vực hiện đang bận")
             end
         end
-    else Không còn tài xế nào khả dụng trong bán kính tìm kiếm
+    else Không còn tài xế phù hợp
         Match->>Bus: Publish MatchingFailedEvent (tripId, reason: "Không tìm thấy tài xế khả dụng quanh khu vực")
         Bus->>Trip: Consume MatchingFailedEvent
         Trip->>Trip: Cập nhật TripDB: Status = 'Failed', ghi TripStatusHistories
@@ -525,10 +531,10 @@ sequenceDiagram
     participant Bus as Kafka Event Bus
     participant Pay as Payment Service (:5114)
     participant Postgres as PostgreSQL (PayDB)
-    participant Gateway as Cổng Thanh Toán Đối Tác (Momo / VNPay / Stripe)
+    participant Gateway as TokenizedGatewayProcessor giả lập
     participant Worker as Outbox Publisher Worker
 
-    Bus->>Pay: Consume TripDroppedOffEvent (tripId, riderId, driverId, actualFare, paymentMethod, idempotencyKey = "pay_trip_" + tripId)
+    Bus->>Pay: Consume TripDroppedOffEvent với actualFare, paymentMethod, paymentTokenId và khóa pay_trip theo chuyến
 
     Pay->>Postgres: SELECT * FROM idempotency_records WHERE idempotency_key = @key
     alt Khóa Idempotency đã tồn tại (Message trùng lặp do at-least-once delivery)
@@ -538,10 +544,10 @@ sequenceDiagram
         Pay->>Postgres: INSERT INTO idempotency_records (idempotency_key, status = 'Processing', created_at = now())
 
         alt Phương thức 1: Thanh toán qua Cổng ngoài đã Token hóa (Momo / VNPay / Stripe)
-            Pay->>Postgres: SELECT token FROM payment_tokens WHERE user_id = @riderId AND is_default = true
-            Pay->>Gateway: Gửi lệnh trừ tiền qua Token (kèm Idempotency Key)
-            Gateway-->>Pay: Trừ tiền cổng ngoài thành công (external_ref_id)
-            Note over Pay,Postgres: Tiền thu từ cổng ngoài được ghi Nợ (Debit) vào tài khoản trung gian EscrowHolding
+            Pay->>Postgres: Tìm token theo paymentTokenId, riderId và provider
+            Pay->>Gateway: ChargeAsync bằng token đã xác minh và khóa idempotency
+            Gateway-->>Pay: Trả kết quả thu tiền giả lập
+            Note over Pay,Postgres: Ghi nợ EscrowHolding trong PayDB
         else Phương thức 2: Thanh toán bằng Ví nội bộ (Wallet)
             Pay->>Postgres: Kiểm tra số dư bảng accounts (owner_id = @riderId, account_type = 'WalletLiability') >= actualFare
             Note over Pay,Postgres: Tiền trừ từ ví nội bộ được ghi Nợ (Debit) trực tiếp vào tài khoản RiderWallet
@@ -574,19 +580,19 @@ sequenceDiagram
     autonumber
     participant Bus as Kafka Event Bus
     participant Pay as Payment Service (:5114)
-    participant Gateway as Cổng Thanh Toán / Ví
+    participant Gateway as Bộ xử lý thanh toán giả lập
     participant Postgres as PostgreSQL (PayDB)
     participant Worker as Outbox Publisher Worker
     participant Trip as Trip Service (:5105 + SignalR TripHub)
     actor Rider as Rider App
 
-    Bus->>Pay: Consume TripDroppedOffEvent (tripId, actualFare, idempotencyKey = "pay_trip_" + tripId)
-    Pay->>Gateway: Gửi yêu cầu trừ tiền (Header: X-Idempotency-Key = "pay_trip_" + tripId)
-    Gateway-->>Pay: Lỗi mạng tạm thời (504 Gateway Timeout / Socket Error)
+    Bus->>Pay: Consume TripDroppedOffEvent với nguồn tiền đã chốt và khóa pay_trip theo chuyến
+    Pay->>Gateway: ChargeAsync bằng nguồn đã lưu
+    Gateway-->>Pay: Giả lập Gateway Timeout khi token có tiền tố tok_fail
 
     Note over Pay,Gateway: Bắt đầu Retry có giới hạn với CÙNG một Idempotency Key (Exponential Backoff + Jitter)
     loop Retry giới hạn (Lần 1: 2s, Lần 2: 4s, Lần 3: 8s)
-        Pay->>Gateway: Thử lại trừ tiền (Giữ nguyên X-Idempotency-Key = "pay_trip_" + tripId)
+        Pay->>Gateway: Thử lại ChargeAsync với cùng khóa nghiệp vụ
         Gateway-->>Pay: Vẫn gặp lỗi kết nối tạm thời
     end
 
@@ -610,11 +616,10 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Admin as Quản Trị Viên / Hệ Thống Saga Coordinator
+    actor Admin as Admin hoặc Rider chủ chuyến
     participant GW as API Gateway (:5000)
     participant Pay as Payment Service (:5114)
     participant Postgres as PostgreSQL (PayDB)
-    participant Gateway as Cổng Thanh Toán Đối Tác (Momo/VNPay/Stripe)
     participant Worker as Outbox Publisher Worker
     participant Bus as Kafka Event Bus
 
@@ -624,10 +629,7 @@ sequenceDiagram
     Pay->>Postgres: SELECT * FROM transactions WHERE id = @id AND status = 'Success'
     Postgres-->>Pay: Thông tin giao dịch gốc (trip_id, total_amount = fare)
 
-    opt Nếu giao dịch gốc thu qua cổng thanh toán ngoài
-        Pay->>Gateway: Gửi lệnh hoàn tiền về nguồn thẻ/ví của khách
-        Gateway-->>Pay: Hoàn tiền thành công (refund_ref_id)
-    end
+    Note over Pay,Postgres: Hoàn tiền trên sổ cái PayDB, dùng các tài khoản từ giao dịch gốc
 
     Pay->>Postgres: BEGIN TRANSACTION
     Pay->>Postgres: UPDATE transactions SET status = 'Refunded' WHERE id = @id
@@ -648,27 +650,22 @@ sequenceDiagram
     Worker->>Bus: Publish PaymentRefundedEvent (transactionId, tripId, refundAmount)
 ```
 
-#### SD 15: F4.4 - Token hóa phương thức thanh toán (PCI-DSS Payment Tokenization)
-*Căn cứ tài liệu kiến trúc:* Mục 5.3 & Mục 9.3 (Payment Service chỉ lưu token do cổng thanh toán cấp, tuyệt đối không lưu hay log số thẻ/CVV để đạt chuẩn an toàn bảo mật PCI-DSS).
+#### SD 15: F4.4 - Lưu nguồn thanh toán liên kết
+
+Luồng demo dùng token giả lập để kiểm tra chọn nguồn và quyết toán trong SwiftRide.
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor Rider as Rider App
-    participant ThirdParty as Cổng Thanh Toán Đối Tác (Momo / VNPay / Stripe)
     participant GW as API Gateway (:5000)
     participant Pay as Payment Service (:5114)
     participant Postgres as PostgreSQL (PayDB)
 
-    Rider->>ThirdParty: Nhập thông tin thẻ ngân hàng / Ủy quyền liên kết ví điện tử
-    ThirdParty->>ThirdParty: Mã hóa và lưu trữ thông tin thẻ đạt chuẩn PCI-DSS
-    ThirdParty-->>Rider: Trả về Token đại diện (Ví dụ: "tok_momo_88a91b2c3d")
-    Note over Rider,ThirdParty: Ứng dụng và Backend SwiftRide không bao giờ lưu số thẻ hay CVV!
-
     Rider->>GW: POST /api/payment-tokens<br/>{ provider: "Momo", token: "tok_momo_88a91b2c3d", isDefault: true }
     GW->>Pay: Forward (kèm X-User-Id = RiderId)
 
-    Pay->>Pay: Áp dụng Factory Pattern (PaymentMethodFactory) & Tạo Masked Token ("**** 5678")
+    Pay->>Pay: Chuẩn hóa provider, xác thực token và tạo maskedToken
     Pay->>Postgres: BEGIN TRANSACTION
     opt Nếu isDefault == true
         Pay->>Postgres: UPDATE payment_tokens SET is_default = false WHERE user_id = @userId
@@ -677,6 +674,6 @@ sequenceDiagram
     Pay->>Postgres: COMMIT TRANSACTION
     Postgres-->>Pay: Đã lưu token thành công
 
-    Pay-->>GW: 201 Created: ApiResponse (PaymentTokenDto { id, provider: "Momo", maskedToken: "**** 5678", isDefault: true })
-    GW-->>Rider: 201 Created (Hiển thị phương thức thanh toán đã liên kết trên màn hình)
+    Pay-->>GW: 201 Created với id, provider, maskedToken và isDefault
+    GW-->>Rider: Dùng id làm paymentTokenId khi chốt giá
 ```

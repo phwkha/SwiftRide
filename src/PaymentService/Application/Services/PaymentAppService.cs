@@ -13,6 +13,7 @@ using PaymentService.Domain.Interfaces;
 using PaymentService.Domain.Services;
 using PaymentService.Infrastructure;
 using PaymentService.Infrastructure.Data;
+using SwiftRide.Contracts.Common;
 using SwiftRide.Contracts.Events;
 
 namespace PaymentService.Application.Services;
@@ -365,10 +366,9 @@ public class PaymentAppService
     public async Task<PaymentTokenDto> CreateTokenAsync(
         Guid userId, CreatePaymentTokenRequest request, CancellationToken ct = default)
     {
-        var provider = PaymentMethods.Providers.FirstOrDefault(p =>
-            string.Equals(p, request.Provider, StringComparison.OrdinalIgnoreCase))
-            ?? throw new PaymentException(ErrorCodes.ValidationError, 422,
-                "Provider chi nhan Momo, VNPay hoac Stripe.");
+        var provider = PaymentMethods.Normalize(request.Provider);
+        if (provider is null or PaymentMethods.Wallet)
+            throw new PaymentException(ErrorCodes.ValidationError, 422, "Provider chi nhan Momo, VNPay hoac Stripe.");
 
         var token = request.Token?.Trim() ?? string.Empty;
         if (token.Length is < 4 or > 255)

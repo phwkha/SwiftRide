@@ -1,4 +1,7 @@
+using System.Net;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using PaymentMethods = SwiftRide.Contracts.Common.PaymentMethods;
 using TripQuoteSnapshot = SwiftRide.Contracts.Common.TripQuoteSnapshot;
 using SwiftRide.Contracts.Events;
 using TripService.Application.DTOs;
@@ -71,17 +74,28 @@ public sealed partial class TripAppService
     }
 
     public async Task<ApiResponse<TripDto>> ConfirmQuoteAsync(
-        Guid tripId, Guid callerUserId, CancellationToken ct = default, Guid? expectedQuoteId = null)
+        Guid tripId, Guid callerUserId, ConfirmQuoteRequest? request, CancellationToken ct = default)
     {
         var trip = await _tripReader.GetCurrentByIdAsync(tripId, ct);
         if (trip is null)
             return NotFoundResponse();
         if (callerUserId == Guid.Empty || trip.RiderId != callerUserId)
             return ForbiddenTripResponse();
-        if (expectedQuoteId.HasValue && expectedQuoteId != trip.QuoteId)
+        if (request?.QuoteId is Guid expectedQuoteId && expectedQuoteId != trip.QuoteId)
             return ApiResponse<TripDto>.Fail(409, "QUOTE_CHANGED", "The attached quote has changed.", "quoteId");
+
+        var paymentMethod = PaymentMethods.Normalize(request?.PaymentMethod?.Trim());
+        if (paymentMethod is null)
+            return ApiResponse<TripDto>.Fail(400, "INVALID_PAYMENT_METHOD", "Choose Wallet, Momo, VNPay or Stripe.", "paymentMethod");
+
+        var paymentTokenId = request?.PaymentTokenId;
+        if (paymentMethod == PaymentMethods.Wallet && paymentTokenId.HasValue)
+            return ApiResponse<TripDto>.Fail(400, "INVALID_PAYMENT_TOKEN", "Wallet does not use a payment token.", "paymentTokenId");
+        if (paymentMethod != PaymentMethods.Wallet && (paymentTokenId is null || paymentTokenId == Guid.Empty))
+            return ApiResponse<TripDto>.Fail(400, "PAYMENT_TOKEN_REQUIRED", "Choose a linked payment source.", "paymentTokenId");
+
         if (trip.FareConfirmedAt is not null)
-            return ApiResponse<TripDto>.Ok(TripDto.FromEntity(trip));
+            return ConfirmedQuoteResponse(trip, paymentMethod, paymentTokenId);
         if (trip.Status != TripStatus.Requested)
             return InvalidTransitionResponse("A quote can only be confirmed for a requested trip.");
 
@@ -89,7 +103,27 @@ public sealed partial class TripAppService
         if (quoteError is not null)
             return quoteError;
 
+        if (paymentTokenId is Guid tokenId)
+        {
+            try
+            {
+                if (!await _paymentSourceClient.ExistsAsync(tokenId, paymentMethod, ct))
+                    return ApiResponse<TripDto>.Fail(422, "INVALID_PAYMENT_TOKEN", "Choose a payment source linked to your account for this method.", "paymentTokenId");
+            }
+            catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+            {
+                return ApiResponse<TripDto>.Fail(401, "UNAUTHORIZED", "The Rider bearer token is invalid or expired.");
+            }
+            catch (Exception ex) when (ex is HttpRequestException or JsonException ||
+                                       ex is OperationCanceledException && !ct.IsCancellationRequested)
+            {
+                return ApiResponse<TripDto>.Fail(503, "PAYMENT_SERVICE_UNAVAILABLE", "Payment Service could not verify the selected source.");
+            }
+        }
+
         var now = _clock.GetUtcNow();
+        trip.PaymentMethod = paymentMethod;
+        trip.PaymentTokenId = paymentTokenId;
         trip.FareConfirmed = true;
         trip.FareConfirmedAt = now;
         trip.UpdatedAt = now;
@@ -109,13 +143,18 @@ public sealed partial class TripAppService
         {
             var current = await _tripReader.GetCurrentByIdAsync(tripId, ct);
             if (current?.FareConfirmedAt is not null && current.QuoteId == trip.QuoteId)
-                return ApiResponse<TripDto>.Ok(TripDto.FromEntity(current));
+                return ConfirmedQuoteResponse(current, paymentMethod, paymentTokenId);
 
             return ConcurrencyConflict();
         }
 
         return ApiResponse<TripDto>.Ok(TripDto.FromEntity(trip));
     }
+
+    private static ApiResponse<TripDto> ConfirmedQuoteResponse(Trip trip, string paymentMethod, Guid? paymentTokenId)
+        => trip.PaymentMethod == paymentMethod && trip.PaymentTokenId == paymentTokenId
+            ? ApiResponse<TripDto>.Ok(TripDto.FromEntity(trip))
+            : ApiResponse<TripDto>.Fail(409, "PAYMENT_SELECTION_CHANGED", "The fare was already confirmed with a different payment selection.", "paymentMethod");
 
     private async Task<ApiResponse<TripDto>?> ApplyVerifiedQuoteAsync(Trip trip, Guid quoteId, CancellationToken ct)
     {
